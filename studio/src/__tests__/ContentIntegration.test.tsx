@@ -147,7 +147,7 @@ describe("Content integration", () => {
         contentRefreshKey={0}
       />
     );
-    expect(screen.getByText(/Actor management/)).toBeTruthy();
+    expect(screen.getByText(/Add actor/)).toBeTruthy();
 
     rerender(
       <MainContent

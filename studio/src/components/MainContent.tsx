@@ -8,6 +8,7 @@ import { InstructionBox } from "./InstructionBox";
 import { WorkingOverlay } from "./WorkingOverlay";
 import { ExecutionBanner } from "./ExecutionBanner";
 import { MonitorSurface } from "./MonitorSurface";
+import { ActorManagementPanel } from "./ActorManagementPanel";
 import { toDirName } from "../path-utils";
 import { ASHD_ORIGIN } from "../config";
 
@@ -282,6 +283,25 @@ export function MainContent({
                 });
               } catch {}
             }}
+          />
+        </div>
+      );
+    }
+
+    if (selectedNode.name === "Actors") {
+      return (
+        <div className="main-content main-content--viewer" ref={contentRef}>
+          <ActorManagementPanel
+            actorsNode={selectedNode}
+            onSelectActor={(indexPath) => {
+              store.setActiveSelection(projectId, indexPath);
+            }}
+            onBack={() => {}}
+            assignmentData={{}}
+            onAssignmentChange={(map) => {
+              console.log("assignment change (stub):", map);
+            }}
+            projectPath={projectId}
           />
         </div>
       );

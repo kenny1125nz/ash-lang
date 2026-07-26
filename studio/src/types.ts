@@ -3,6 +3,10 @@ export interface TreeNode {
   children?: TreeNode[];
   status?: "pending" | "running" | "passed" | "failed";
   last_run?: LastRun;
+  metadata?: {
+    agent?: string;
+    model?: string;
+  };
 }
 
 export interface LastRun {

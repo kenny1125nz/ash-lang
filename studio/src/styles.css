@@ -991,3 +991,143 @@ body {
   color: var(--fg-muted);
   cursor: default;
 }
+
+/* Actor management panel */
+
+.actor-panel {
+  padding: 16px 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.actor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.actor-panel-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg-primary);
+}
+
+.actor-toolbar-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.actor-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.actor-table th {
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.actor-row {
+  cursor: pointer;
+}
+
+.actor-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.actor-row td {
+  padding: 6px 8px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.actor-name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.actor-name {
+  font-weight: 500;
+  color: var(--fg-primary);
+}
+
+.actor-set-label {
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.actor-agent-cell,
+.actor-model-cell {
+  color: var(--fg-primary);
+}
+
+.actor-assign-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.actor-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.assign-dropdown {
+  position: absolute;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 0;
+  z-index: 50;
+  min-width: 150px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+
+.assign-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--fg-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.assign-option:hover {
+  background: rgba(255,255,255,0.06);
+}
+
+.assign-option input[type="checkbox"] {
+  margin: 0;
+}
+
+.actor-editor-placeholder {
+  padding: 24px;
+  text-align: center;
+  color: var(--fg-muted);
+}
+
+.actor-path {
+  font-family: var(--mono-font, monospace);
+  font-size: 12px;
+  margin: 8px 0;
+  color: var(--fg-secondary);
+}
