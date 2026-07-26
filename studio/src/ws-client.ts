@@ -1,5 +1,6 @@
 import { store } from "./store/store";
 import { WS_ORIGIN, ASHD_ORIGIN } from "./config";
+import { TreeNode } from "./types";
 
 export function openTabSocket(
   tabId: string,
@@ -34,7 +35,11 @@ export function openTabSocket(
         const data = JSON.parse(event.data);
         if (data.op === "update" && data.path) {
           store.setContentCache(data.path, data.value);
-
+          if (store.getState().activeTabId === tabId) {
+            onRefresh();
+          }
+        } else if (data.op === "replace" && data.path && data.value) {
+          applyReplacePatch(tabId, data.path, data.value);
           if (store.getState().activeTabId === tabId) {
             onRefresh();
           }
@@ -109,5 +114,42 @@ export function closeTabSocket(tabId: string) {
     tab.wsSocket.onclose = null;
     tab.wsSocket.close();
     store.setWsSocket(tabId, null);
+  }
+}
+
+// Apply a "replace" patch to the tree. Path is a JSON Pointer like
+// "/action-plan/01-core/01-task/status". Strips trailing /status,
+// walks tree children by name, sets node.status = value.
+function applyReplacePatch(tabId: string, pointerPath: string, value: string) {
+  const tab = store.getState().tabs.find((t) => t.id === tabId);
+  if (!tab?.treeRoot) return;
+
+  // Remove trailing /status and split
+  const path = pointerPath.replace(/\/status$/, "");
+  const segments = path.split("/").filter(Boolean);
+
+  const root = tab.treeRoot;
+
+  // Walk the tree by name segments
+  function walk(nodes: TreeNode[], segs: string[]): TreeNode | null {
+    if (segs.length === 0) return null;
+    const name = segs[0];
+    for (const child of nodes) {
+      if (child.name === name) {
+        if (segs.length === 1) {
+          child.status = value as any;
+          return child;
+        }
+        if (child.children) {
+          return walk(child.children, segs.slice(1));
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+
+  if (walk([root], segments)) {
+    store.setTreeRoot(tabId, root);
   }
 }

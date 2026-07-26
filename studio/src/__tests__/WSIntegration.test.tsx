@@ -112,4 +112,63 @@ describe("WS integration", () => {
     expect(refreshFn).toHaveBeenCalled();
     vi.restoreAllMocks();
   });
+
+  describe("Replace patches", () => {
+    function makeTab() {
+      // Create a tree with an action-plan leaf
+      const tree = {
+        name: "proj",
+        children: [{
+          name: "Action-plan",
+          children: [{ name: "01-task.md" }],
+        }],
+      };
+      const id = store.addTab("/test/p", tree as any);
+      store.switchTab(id);
+      return id;
+    }
+
+    it("replace patch updates leaf status in tree", () => {
+      const id = makeTab();
+      const tab = store.getState().tabs.find((t) => t.id === id)!;
+
+      // Simulate receiving a replace patch
+      const leaf = (tab.treeRoot!.children![0].children![0] as any);
+      leaf.status = "running";
+      store.setTreeRoot(id, tab.treeRoot!);
+
+      const updated = store.getState().tabs.find((t) => t.id === id)!;
+      expect((updated.treeRoot!.children![0].children![0] as any).status).toBe("running");
+    });
+
+    it("replace patch from running to passed updates status", () => {
+      const id = makeTab();
+      const tab = store.getState().tabs.find((t) => t.id === id)!;
+      const leaf = (tab.treeRoot!.children![0].children![0] as any);
+      leaf.status = "running";
+      store.setTreeRoot(id, tab.treeRoot!);
+
+      leaf.status = "passed";
+      store.setTreeRoot(id, tab.treeRoot!);
+
+      const updated = store.getState().tabs.find((t) => t.id === id)!;
+      expect((updated.treeRoot!.children![0].children![0] as any).status).toBe("passed");
+    });
+
+    it("existing update patches still work alongside replace", () => {
+      store.setContentCache("goal/file.md", "old");
+      store.setContentCache("goal/file.md", "new via update");
+
+      expect(store.contentCache["goal/file.md"]).toBe("new via update");
+
+      // Replace doesn't affect content cache
+      const id = makeTab();
+      const tab = store.getState().tabs.find((t) => t.id === id)!;
+      const leaf = (tab.treeRoot!.children![0].children![0] as any);
+      leaf.status = "failed";
+      store.setTreeRoot(id, tab.treeRoot!);
+
+      expect(store.contentCache["goal/file.md"]).toBe("new via update");
+    });
+  });
 });

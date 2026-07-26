@@ -480,6 +480,9 @@ async fn run_handler(
     let exec_store = state.execution_store.clone();
     let proj_root = project_canonical.clone();
     let started_at = chrono::Utc::now();
+    let pid = task_id.clone();
+    let project_id = id.clone();
+    let watcher = state.project_watcher.clone();
     tokio::spawn(async move {
         // Update to running
         {
@@ -488,6 +491,7 @@ async fn run_handler(
             s.started_at = Some(started_at);
             exec_store.set(s);
             save_execution_store(&proj_root, &exec_store);
+            broadcast_status_patch(&watcher, &project_id, &rel_path, "running");
         }
 
         let result = cmd.spawn();
@@ -530,6 +534,7 @@ async fn run_handler(
                 s.stderr = stderr_content;
                 exec_store.set(s);
                 save_execution_store(&proj_root, &exec_store);
+                broadcast_status_patch(&watcher, &project_id, &rel_path, status);
             }
             Err(e) => {
                 log::error!("failed to spawn ash for {}: {}", pid, e);
@@ -540,11 +545,29 @@ async fn run_handler(
                 s.stderr = Some(format!("spawn error: {}", e));
                 exec_store.set(s);
                 save_execution_store(&proj_root, &exec_store);
+                broadcast_status_patch(&watcher, &project_id, &rel_path, "failed");
             }
         }
     });
 
     Json(json!({ "task_id": task_id })).into_response()
+}
+
+fn broadcast_status_patch(watcher: &Arc<ProjectWatcherManager>, project_id: &str, rel_path: &str, status: &str) {
+    // rel_path is like .ash/action-plan/01-task.md
+    // Convert to JSON Pointer path: remove .ash/ prefix, strip .md extension, add /status
+    let path = rel_path
+        .strip_prefix(".ash/")
+        .unwrap_or(rel_path)
+        .trim_end_matches(".md")
+        .replace("/", "/");
+    let json_pointer = format!("/{}/status", path);
+    let msg = serde_json::to_string(&json!({
+        "op": "replace",
+        "path": json_pointer,
+        "value": status,
+    })).unwrap_or_default();
+    watcher.broadcast_to_subscribers(project_id, &msg);
 }
 
 pub async fn start_http_server(listen: &str, state: AppState) -> anyhow::Result<()> {

@@ -83,6 +83,13 @@ impl ProjectWatcherManager {
         }
     }
 
+    pub fn broadcast_to_subscribers(self: &Arc<Self>, project_id: &str, msg: &str) {
+        let inner = self.inner.lock().unwrap();
+        if let Some(entry) = inner.get(project_id) {
+            let _ = entry.tx.send(msg.to_string());
+        }
+    }
+
     pub fn is_watching(self: &Arc<Self>, project_id: &str) -> bool {
         self.inner.lock().unwrap().contains_key(project_id)
     }
