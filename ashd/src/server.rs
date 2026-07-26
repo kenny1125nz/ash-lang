@@ -555,12 +555,10 @@ async fn run_handler(
 
 fn broadcast_status_patch(watcher: &Arc<ProjectWatcherManager>, project_id: &str, rel_path: &str, status: &str) {
     // rel_path is like .ash/action-plan/01-task.md
-    // Convert to JSON Pointer path: remove .ash/ prefix, strip .md extension, add /status
+    // Convert to JSON Pointer path: remove .ash/ prefix, add /status
     let path = rel_path
         .strip_prefix(".ash/")
-        .unwrap_or(rel_path)
-        .trim_end_matches(".md")
-        .replace("/", "/");
+        .unwrap_or(rel_path);
     let json_pointer = format!("/{}/status", path);
     let msg = serde_json::to_string(&json!({
         "op": "replace",

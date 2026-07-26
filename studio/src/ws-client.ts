@@ -121,35 +121,35 @@ export function closeTabSocket(tabId: string) {
 // "/action-plan/01-core/01-task/status". Strips trailing /status,
 // walks tree children by name, sets node.status = value.
 function applyReplacePatch(tabId: string, pointerPath: string, value: string) {
-  const tab = store.getState().tabs.find((t) => t.id === tabId);
-  if (!tab?.treeRoot) return;
+  store.setTreeRoot(tabId, applyReplacePatchInternal(
+    store.getState().tabs.find((t) => t.id === tabId)?.treeRoot ?? null,
+    pointerPath,
+    value,
+  ));
+}
 
-  // Remove trailing /status and split
+export function applyReplacePatchInternal(
+  root: TreeNode | null,
+  pointerPath: string,
+  value: string,
+): TreeNode | null {
+  if (!root) return null;
+
   const path = pointerPath.replace(/\/status$/, "");
   const segments = path.split("/").filter(Boolean);
 
-  const root = tab.treeRoot;
-
-  // Walk the tree by name segments
-  function walk(nodes: TreeNode[], segs: string[]): TreeNode | null {
-    if (segs.length === 0) return null;
-    const name = segs[0];
-    for (const child of nodes) {
-      if (child.name === name) {
-        if (segs.length === 1) {
-          child.status = value as any;
-          return child;
-        }
-        if (child.children) {
-          return walk(child.children, segs.slice(1));
-        }
-        return null;
-      }
-    }
-    return null;
+  function cloneWithUpdate(node: TreeNode, segs: string[]): TreeNode {
+    if (segs.length === 0) return { ...node, status: value as any };
+    if (!node.children) return { ...node };
+    return {
+      ...node,
+      children: node.children.map((child) =>
+        child.name.toLowerCase() === segs[0].toLowerCase()
+          ? cloneWithUpdate(child, segs.slice(1))
+          : child
+      ),
+    };
   }
 
-  if (walk([root], segments)) {
-    store.setTreeRoot(tabId, root);
-  }
+  return cloneWithUpdate(root, segments);
 }

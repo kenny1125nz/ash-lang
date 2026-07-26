@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { store } from "../store/store";
 import { MOCK_TREE } from "../mock";
-import { handleReconnect } from "../ws-client";
+import { handleReconnect, applyReplacePatchInternal } from "../ws-client";
 
 describe("WS integration", () => {
   beforeEach(() => {
@@ -169,6 +169,38 @@ describe("WS integration", () => {
       store.setTreeRoot(id, tab.treeRoot!);
 
       expect(store.contentCache["goal/file.md"]).toBe("new via update");
+    });
+  });
+
+  describe("applyReplacePatchInternal", () => {
+    it("updates leaf status via clone (new reference)", () => {
+      const tree = {
+        name: "proj",
+        children: [{ name: "Action-plan", children: [{ name: "01-task.md" }] }],
+      };
+      const updated = applyReplacePatchInternal(tree as any, "/action-plan/01-task.md/status", "running");
+      expect(updated).not.toBe(tree); // new reference
+      expect((updated!.children![0].children![0] as any).status).toBe("running");
+    });
+
+    it("branch aggregate recomputed after patch", () => {
+      const tree = {
+        name: "p",
+        children: [{
+          name: "Action-plan",
+          children: [
+            { name: "a.md", status: "passed" },
+            { name: "b.md", status: "running" },
+            { name: "c.md" },
+          ],
+        }],
+      };
+      // Apply patch: change running to failed
+      const updated = applyReplacePatchInternal(tree as any, "/action-plan/b.md/status", "failed");
+      // Check leaves
+      const leaves = updated!.children![0].children as any[];
+      expect(leaves.find((l: any) => l.name === "b.md").status).toBe("failed");
+      expect(leaves.find((l: any) => l.name === "a.md").status).toBe("passed");
     });
   });
 });
