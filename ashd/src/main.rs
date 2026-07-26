@@ -1,6 +1,7 @@
 mod channel;
 mod config;
 mod connection;
+mod project_watcher;
 mod projects;
 mod registry;
 mod relay;
@@ -20,6 +21,7 @@ use tokio::sync::mpsc;
 use crate::channel::WorkflowEvent;
 use crate::config::{AshdConfig, ConcurrencyMode};
 use crate::connection::ConnectionMap;
+use crate::project_watcher::ProjectWatcherManager;
 use crate::projects::load_persisted_projects;
 use crate::projects::ProjectStore;
 use crate::registry::ProcessRegistry;
@@ -83,9 +85,12 @@ async fn main() -> anyhow::Result<()> {
             Err(e) => log::warn!("failed to load persisted projects: {}", e),
         }
 
+        let project_watcher = ProjectWatcherManager::new();
+
         let app_state = AppState {
             projects: project_store,
             pwa_path: http_cfg.pwa_path.clone(),
+            project_watcher,
         };
         let handle = tokio::spawn(async move {
             if let Err(e) = crate::server::start_http_server(&http_listen, app_state).await {
