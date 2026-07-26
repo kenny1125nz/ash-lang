@@ -7,6 +7,7 @@ interface ProjectTreeProps {
   expandedPaths: Set<string>;
   onSelect: (path: number[]) => void;
   onToggleExpand: (path: number[]) => void;
+  onContextMenu: (path: number[], node: TreeNode, x: number, y: number) => void;
 }
 
 interface FlatEntry {
@@ -47,6 +48,7 @@ export function ProjectTree({
   expandedPaths,
   onSelect,
   onToggleExpand,
+  onContextMenu,
 }: ProjectTreeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const flatList = buildFlatList(root, expandedPaths);
@@ -154,6 +156,7 @@ export function ProjectTree({
         expandedPaths={expandedPaths}
         onSelect={onSelect}
         onToggleExpand={onToggleExpand}
+        onContextMenu={onContextMenu}
         flatList={flatList}
       />
     </div>
@@ -168,6 +171,7 @@ interface TreeNodeComponentProps {
   expandedPaths: Set<string>;
   onSelect: (path: number[]) => void;
   onToggleExpand: (path: number[]) => void;
+  onContextMenu: (path: number[], node: TreeNode, x: number, y: number) => void;
   flatList: FlatEntry[];
 }
 
@@ -179,6 +183,7 @@ function TreeNodeComponent({
   expandedPaths,
   onSelect,
   onToggleExpand,
+  onContextMenu,
   flatList,
 }: TreeNodeComponentProps) {
   const isContainer = node.children !== undefined;
@@ -202,6 +207,12 @@ function TreeNodeComponent({
     }
   };
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onContextMenu(path, node, e.clientX, e.clientY);
+  };
+
   if (isContainer) {
     return (
       <div>
@@ -209,6 +220,7 @@ function TreeNodeComponent({
           className={`tree-node tree-node--container ${isSelected ? "tree-node--selected" : ""}`}
           style={{ paddingLeft: `${8 + depth * 16}px` }}
           onClick={handleClick}
+          onContextMenu={handleContextMenu}
           data-tree-index={flatIdx >= 0 ? flatIdx : undefined}
         >
           <span className="tree-chevron">{isExpanded ? "▼" : "▶"}</span>
@@ -225,6 +237,7 @@ function TreeNodeComponent({
               expandedPaths={expandedPaths}
               onSelect={onSelect}
               onToggleExpand={onToggleExpand}
+              onContextMenu={onContextMenu}
               flatList={flatList}
             />
           ))}
@@ -237,6 +250,7 @@ function TreeNodeComponent({
       className={`tree-node tree-node--leaf ${isSelected ? "tree-node--selected" : ""}`}
       style={{ paddingLeft: `${8 + depth * 16}px` }}
       onClick={handleClick}
+      onContextMenu={handleContextMenu}
       data-tree-index={flatIdx >= 0 ? flatIdx : undefined}
     >
       <span className="tree-label">{node.name}</span>

@@ -665,3 +665,37 @@ body {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+/* Context menu */
+
+.tree-context-menu {
+  position: fixed;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  min-width: 160px;
+  z-index: 100;
+  padding: 4px 0;
+}
+
+.tree-context-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 16px;
+  background: none;
+  border: none;
+  color: var(--fg-primary);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tree-context-menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tree-context-menu-item--disabled,
+.tree-context-menu-item:disabled {
+  color: var(--fg-muted);
+  cursor: default;
+}

@@ -62,6 +62,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/projects/{id}/file", get(get_file_content))
         .route("/projects/{id}/ws", get(ws_handler))
         .route("/projects/{id}/instruct", post(instruct_handler))
+        .route("/projects/{id}/open", post(open_handler))
         .route("/projects", post(open_project))
         .fallback_service(pwa_service)
         .with_state(state)
@@ -324,6 +325,58 @@ fn parse_line_range(val: &serde_json::Value) -> Result<(i64, i64), String> {
         .and_then(|v| v.as_i64())
         .ok_or_else(|| "lineRange.end must be a number".to_string())?;
     Ok((start, end))
+}
+
+async fn open_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<OpenProjectPayload>,
+) -> impl IntoResponse {
+    let project_root = match state.projects.get(&id) {
+        Some(p) => p,
+        None => return err_json(StatusCode::NOT_FOUND, "project not found").into_response(),
+    };
+
+    let requested_path = PathBuf::from(&payload.path);
+    if requested_path.is_absolute() {
+        return err_json(StatusCode::BAD_REQUEST, "path must be relative").into_response();
+    }
+
+    let full_path = project_root.join(&requested_path);
+    let canonical = match full_path.canonicalize() {
+        Ok(p) => p,
+        Err(_) => return err_json(StatusCode::BAD_REQUEST, "path not found").into_response(),
+    };
+
+    let project_canonical = match project_root.canonicalize() {
+        Ok(p) => p,
+        Err(_) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, "project root inaccessible").into_response(),
+    };
+
+    if !canonical.starts_with(&project_canonical) {
+        return err_json(StatusCode::BAD_REQUEST, "path resolves outside project directory").into_response();
+    }
+
+    let target = if canonical.is_dir() {
+        canonical.clone()
+    } else {
+        canonical.parent().map(|p| p.to_path_buf()).unwrap_or(canonical)
+    };
+
+    tokio::spawn(async move {
+        let cmd = if cfg!(target_os = "windows") {
+            "explorer"
+        } else if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let _ = std::process::Command::new(cmd)
+            .arg(&target)
+            .spawn();
+    });
+
+    Json(json!({})).into_response()
 }
 
 pub async fn start_http_server(listen: &str, state: AppState) -> anyhow::Result<()> {
@@ -744,6 +797,56 @@ mod tests {
         };
 
         let resp = instruct_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 400);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_open_valid_file() {
+        let tmp = std::env::temp_dir().join("ashd-test-open-valid");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("f.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+        };
+
+        let payload = OpenProjectPayload { path: ".ash/goal/f.md".into() };
+        let resp = open_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 200);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_open_outside_project_rejected() {
+        let tmp = std::env::temp_dir().join("ashd-test-open-outside");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("f.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+        };
+
+        let payload = OpenProjectPayload { path: "../outside.md".into() };
+        let resp = open_handler(State(state), Path(project_id), Json(payload)).await
             .into_response();
         assert_eq!(resp.status(), 400);
 

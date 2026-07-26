@@ -42,6 +42,7 @@ describe("ProjectTree", () => {
         activeSelection={null}
         expandedPaths={new Set()}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -55,6 +56,7 @@ describe("ProjectTree", () => {
         activeSelection={null}
         expandedPaths={expandedRoot()}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -69,6 +71,7 @@ describe("ProjectTree", () => {
         activeSelection={null}
         expandedPaths={expandedAll()}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -83,10 +86,11 @@ describe("ProjectTree", () => {
         activeSelection={null}
         expandedPaths={expandedAll()}
         onSelect={(sel) => selections.push(sel)}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
-
+  
     fireEvent.click(screen.getByText("01-vision.md"));
     expect(selections.length).toBe(1);
     expect(selections[0]).toEqual([0, 0]);
@@ -100,10 +104,11 @@ describe("ProjectTree", () => {
         activeSelection={null}
         expandedPaths={expandedAll()}
         onSelect={(sel) => selections.push(sel)}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
-
+  
     fireEvent.click(screen.getByText("01-vision.md"));
     fireEvent.click(screen.getByText("01-ui-ux.md"));
     expect(selections.length).toBe(2);
@@ -117,6 +122,7 @@ describe("ProjectTree", () => {
         activeSelection={[0, 0]}
         expandedPaths={expandedAll()}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -136,6 +142,7 @@ describe("ProjectTree", () => {
         activeSelection={null}
         expandedPaths={expanded}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -150,6 +157,7 @@ describe("ProjectTree", () => {
         activeSelection={null}
         expandedPaths={new Set()}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -157,5 +165,39 @@ describe("ProjectTree", () => {
     const rootNode2 = screen.getByText("my-project");
     const chevron2 = rootNode2.previousSibling;
     expect(chevron2?.textContent).toBe("▶");
+  });
+
+  it("right-click on leaf triggers onContextMenu", () => {
+    const onCtx = vi.fn();
+    render(
+      <ProjectTree
+        root={fixture}
+        activeSelection={null}
+        expandedPaths={expandedAll()}
+        onSelect={() => {}}
+        onContextMenu={onCtx}
+        onToggleExpand={() => {}}
+      />
+    );
+
+    fireEvent.contextMenu(screen.getByText("01-vision.md"));
+    expect(onCtx).toHaveBeenCalled();
+  });
+
+  it("right-click on container triggers onContextMenu", () => {
+    const onCtx = vi.fn();
+    render(
+      <ProjectTree
+        root={fixture}
+        activeSelection={null}
+        expandedPaths={expandedAll()}
+        onSelect={() => {}}
+        onContextMenu={onCtx}
+        onToggleExpand={() => {}}
+      />
+    );
+
+    fireEvent.contextMenu(screen.getByText("Goal"));
+    expect(onCtx).toHaveBeenCalled();
   });
 });

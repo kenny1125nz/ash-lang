@@ -28,6 +28,7 @@ describe("Keyboard navigation", () => {
         activeSelection={null}
         expandedPaths={expandedRoot()}
         onSelect={(sel) => selections.push(sel)}
+      onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -46,6 +47,7 @@ describe("Keyboard navigation", () => {
         activeSelection={null}
         expandedPaths={expandedRoot()}
         onSelect={(sel) => selections.push(sel)}
+      onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -69,6 +71,7 @@ describe("Keyboard navigation", () => {
         activeSelection={[0]}
         expandedPaths={expanded}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={(path) => toggles.push(path)}
       />
     );
@@ -89,6 +92,7 @@ describe("Keyboard navigation", () => {
         activeSelection={[0]}
         expandedPaths={expanded}
         onSelect={() => {}}
+        onContextMenu={() => {}}
         onToggleExpand={(path) => toggles.push(path)}
       />
     );
@@ -108,6 +112,7 @@ describe("Keyboard navigation", () => {
         activeSelection={null}
         expandedPaths={expandedRoot()}
         onSelect={(sel) => selections.push(sel)}
+      onContextMenu={() => {}}
         onToggleExpand={() => {}}
       />
     );

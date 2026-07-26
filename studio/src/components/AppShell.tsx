@@ -3,12 +3,14 @@ import { store } from "../store/store";
 import { StoreState, TreeNode } from "../types";
 import { TabBar } from "./TabBar";
 import { ProjectTree } from "./ProjectTree";
+import { TreeContextMenu, MenuItem } from "./TreeContextMenu";
 import { MainContent } from "./MainContent";
 import { StatusBar } from "./StatusBar";
 import { ProjectOpenOverlay } from "./ProjectOpenOverlay";
 import { ConfirmationDialog } from "./ConfirmationDialog";
 import { ASHD_ORIGIN } from "../config";
 import { openTabSocket, closeTabSocket } from "../ws-client";
+import { toDirName } from "../path-utils";
 
 interface OpenResult {
   ok: boolean;
@@ -121,6 +123,50 @@ export function AppShell() {
   }, [treeWidth]);
 
   const activeTab = snapshot.tabs.find((t) => t.id === snapshot.activeTabId);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number; path: number[]; node: TreeNode } | null>(null);
+
+  const handleTreeContextMenu = useCallback((path: number[], node: TreeNode, x: number, y: number) => {
+    setMenuPos({ x, y, path, node });
+  }, []);
+
+  const handleMenuClose = useCallback(() => {
+    setMenuPos(null);
+  }, []);
+
+  const handleCopyPath = useCallback(() => {
+    if (!menuPos) return;
+    const tab = activeTabRef.current;
+    if (!tab?.treeRoot) return;
+    const path = reconstructPath(tab.treeRoot, menuPos.path);
+    navigator.clipboard.writeText(path).catch(() => {});
+  }, [menuPos]);
+
+  const handleRefresh = useCallback(async () => {
+    const tab = activeTabRef.current;
+    if (!tab) return;
+    try {
+      const res = await fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/`);
+      if (res.ok) {
+        const tree = await res.json();
+        store.setTreeRoot(tab.id, tree);
+      }
+    } catch {}
+  }, []);
+
+  const handleOpenInFileManager = useCallback(() => {
+    if (!menuPos) return;
+    const tab = activeTabRef.current;
+    if (!tab?.treeRoot) return;
+    const path = reconstructPath(tab.treeRoot, menuPos.path);
+    fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/open`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    }).catch(() => {});
+  }, [menuPos]);
 
   let treeEl: React.ReactNode = null;
   let statusPath: string | null = null;
@@ -147,8 +193,29 @@ export function AppShell() {
           else next.add(key);
           store.setExpandedPaths(activeTab.id, next);
         }}
+        onContextMenu={handleTreeContextMenu}
       />
     );
+  }
+
+  let contextMenuItems: MenuItem[] = [];
+  if (menuPos) {
+    const isRoot = menuPos.path.length === 0;
+    const isActionPlan = menuPos.node.name === "Action-plan";
+    const isLeaf = !menuPos.node.children;
+    contextMenuItems = [
+      { label: "Copy path", action: handleCopyPath },
+      { label: "Refresh", action: handleRefresh },
+    ];
+    if (!isRoot) {
+      contextMenuItems.push({ label: "Open in file manager", action: handleOpenInFileManager });
+    }
+    if (isLeaf && isActionPlan) {
+      contextMenuItems.push({ label: "Run", action: () => {}, disabled: true });
+    }
+    if (!isLeaf && !isRoot) {
+      contextMenuItems.push({ label: "Run actors", action: () => {}, disabled: true });
+    }
   }
 
   return (
@@ -181,6 +248,15 @@ export function AppShell() {
         ashdConnected={snapshot.ashdConnected}
       />
 
+      {menuPos && (
+        <TreeContextMenu
+          x={menuPos.x}
+          y={menuPos.y}
+          items={contextMenuItems}
+          onClose={handleMenuClose}
+        />
+      )}
+
       {showOverlay && (
         <ProjectOpenOverlay
           onOpen={handleOpenProject}
@@ -204,4 +280,14 @@ export function AppShell() {
       )}
     </div>
   );
+}
+
+function reconstructPath(root: TreeNode, path: number[]): string {
+  const parts: string[] = [];
+  let node = root;
+  for (let i = 0; i < path.length; i++) {
+    node = node.children![path[i]];
+    parts.push(toDirName(node.name));
+  }
+  return `.ash/${parts.join("/")}`;
 }
