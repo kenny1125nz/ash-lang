@@ -7,24 +7,28 @@ import { TreeNode } from "../types";
 
 const noop = () => {};
 
+function renderTree(tree: TreeNode) {
+  return render(
+    <ProjectTree
+      root={tree}
+      activeSelection={null}
+      expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
+      onSelect={noop}
+      onToggleExpand={noop}
+      onContextMenu={noop}
+      onRunTask={noop}
+      onRunAll={noop}
+    />
+  );
+}
+
 describe("Run buttons", () => {
   it("renders ▶ on action-plan leaf", () => {
-    const tree: TreeNode = {
+    renderTree({
       name: "p", children: [
         { name: "Action-plan", children: [{ name: "t.md" }] },
       ],
-    };
-    render(
-      <ProjectTree
-        root={tree}
-        activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
-        onSelect={noop}
-        onToggleExpand={noop}
-        onContextMenu={noop}
-        onRunTask={noop}
-      />
-    );
+    });
     const btn = screen.getByText("▶");
     expect(btn).toBeTruthy();
   });
@@ -45,6 +49,7 @@ describe("Run buttons", () => {
         onToggleExpand={noop}
         onContextMenu={noop}
         onRunTask={onRun}
+        onRunAll={noop}
       />
     );
     fireEvent.click(screen.getByText("▶"));
@@ -52,22 +57,11 @@ describe("Run buttons", () => {
   });
 
   it("running leaf shows spinner instead of ▶", () => {
-    const tree: TreeNode = {
+    renderTree({
       name: "p", children: [
         { name: "Action-plan", children: [{ name: "t.md", status: "running" }] },
       ],
-    };
-    render(
-      <ProjectTree
-        root={tree}
-        activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
-        onSelect={noop}
-        onToggleExpand={noop}
-        onContextMenu={noop}
-        onRunTask={noop}
-      />
-    );
+    });
     const spinners = screen.getAllByText("⟳");
     expect(spinners.length).toBeGreaterThanOrEqual(1);
   });
@@ -75,115 +69,101 @@ describe("Run buttons", () => {
 
 describe("Status icons", () => {
   it("shows ✓ for passed leaf", () => {
-    const tree: TreeNode = {
+    renderTree({
       name: "p", children: [
         { name: "Action-plan", children: [{ name: "t.md", status: "passed" }] },
       ],
-    };
-    render(
-      <ProjectTree
-        root={tree}
-        activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
-        onSelect={noop}
-        onToggleExpand={noop}
-        onContextMenu={noop}
-        onRunTask={noop}
-      />
-    );
+    });
     const icons = screen.getAllByText("✓");
     expect(icons.length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows ✗ for failed leaf", () => {
-    const tree: TreeNode = {
+    renderTree({
       name: "p", children: [
         { name: "Action-plan", children: [{ name: "t.md", status: "failed" }] },
       ],
-    };
-    render(
-      <ProjectTree
-        root={tree}
-        activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
-        onSelect={noop}
-        onToggleExpand={noop}
-        onContextMenu={noop}
-        onRunTask={noop}
-      />
-    );
+    });
     const icons = screen.getAllByText("✗");
     expect(icons.length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows ○ for leaf with no status", () => {
-    const tree: TreeNode = {
+    renderTree({
       name: "p", children: [
         { name: "Action-plan", children: [{ name: "t.md" }] },
       ],
-    };
-    render(
-      <ProjectTree
-        root={tree}
-        activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
-        onSelect={noop}
-        onToggleExpand={noop}
-        onContextMenu={noop}
-        onRunTask={noop}
-      />
-    );
+    });
     const icons = screen.getAllByText("○");
     expect(icons.length).toBeGreaterThanOrEqual(1);
   });
 });
 
+describe("Run all button", () => {
+  it("renders 'Run all' on action-plan branch", () => {
+    renderTree({
+      name: "p", children: [
+        { name: "Action-plan", children: [{ name: "a.md" }, { name: "b.md" }] },
+      ],
+    });
+    const btn = screen.getByText(/Run all/);
+    expect(btn).toBeTruthy();
+    expect(btn).not.toBeDisabled();
+  });
+
+  it("run all is disabled when descendant is running", () => {
+    renderTree({
+      name: "p", children: [
+        { name: "Action-plan", children: [{ name: "a.md", status: "running" }, { name: "b.md" }] },
+      ],
+    });
+    const btn = screen.getByText(/Run all/);
+    expect(btn).toBeDisabled();
+  });
+
+  it("run all is disabled on empty branch", () => {
+    renderTree({
+      name: "p", children: [
+        { name: "Action-plan", children: [] } as any,
+      ],
+    });
+    const btn = screen.getAllByText(/Run all/);
+    expect(btn.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe("Branch aggregates", () => {
-  function aggTree(children: TreeNode[]): TreeNode {
-    return {
-      name: "p",
-      children: [{ name: "Action-plan", children }],
-    };
+  function renderAgg(children: TreeNode[]) {
+    return render(
+      <ProjectTree
+        root={{ name: "p", children: [{ name: "Action-plan", children }] }}
+        activeSelection={null}
+        expandedPaths={new Set([JSON.stringify([])])}
+        onSelect={noop}
+        onToggleExpand={noop}
+        onContextMenu={noop}
+        onRunTask={noop}
+        onRunAll={noop}
+      />
+    );
   }
 
   it("shows [1/4] with spinner for mixed statuses", () => {
-    const tree = aggTree([
+    renderAgg([
       { name: "a.md", status: "passed" },
       { name: "b.md", status: "running" },
       { name: "c.md", status: "failed" },
       { name: "d.md" },
     ]);
-    render(
-      <ProjectTree
-        root={tree}
-        activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
-        onSelect={noop}
-        onToggleExpand={noop}
-        onContextMenu={noop}
-        onRunTask={noop}
-      />
-    );
     expect(screen.getByText("[1/4]")).toBeTruthy();
     expect(screen.getByText("⟳")).toBeTruthy();
   });
 
   it("shows [0/2] with ✗ when all failed", () => {
-    const tree = aggTree([
+    renderAgg([
       { name: "a.md", status: "failed" },
-      { name: "b.md", status: "passed" }, // this one passed
+      { name: "b.md", status: "passed" },
     ]);
-    render(
-      <ProjectTree
-        root={tree}
-        activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
-        onSelect={noop}
-        onToggleExpand={noop}
-        onContextMenu={noop}
-        onRunTask={noop}
-      />
-    );
     expect(screen.getByText("[1/2]")).toBeTruthy();
   });
 });

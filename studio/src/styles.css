@@ -705,6 +705,13 @@ body {
   cursor: default;
 }
 
+.tree-run-all-btn {
+  margin-left: 6px;
+  font-size: 11px;
+  padding: 0 6px;
+  opacity: 1;
+}
+
 /* Aggregate counts */
 
 .tree-aggregate {

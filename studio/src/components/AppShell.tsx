@@ -167,6 +167,12 @@ export function AppShell() {
     }
   }, []);
 
+  const handleRunAll = useCallback(async (leaves: { path: number[]; node: TreeNode }[]) => {
+    for (const leaf of leaves) {
+      await handleRunTask(leaf.path, leaf.node);
+    }
+  }, [handleRunTask]);
+
   const handleMenuClose = useCallback(() => {
     setMenuPos(null);
   }, []);
@@ -230,6 +236,7 @@ export function AppShell() {
         }}
         onContextMenu={handleTreeContextMenu}
         onRunTask={handleRunTask}
+        onRunAll={handleRunAll}
       />
     );
   }

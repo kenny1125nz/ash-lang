@@ -30,6 +30,7 @@ describe("Keyboard navigation", () => {
         onSelect={(sel) => selections.push(sel)}
         onContextMenu={() => {}}
         onRunTask={() => {}}
+        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -50,6 +51,7 @@ describe("Keyboard navigation", () => {
         onSelect={(sel) => selections.push(sel)}
         onContextMenu={() => {}}
         onRunTask={() => {}}
+        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -75,6 +77,7 @@ describe("Keyboard navigation", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
+        onRunAll={() => {}}
         onToggleExpand={(path) => toggles.push(path)}
       />
     );
@@ -97,6 +100,7 @@ describe("Keyboard navigation", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
+        onRunAll={() => {}}
         onToggleExpand={(path) => toggles.push(path)}
       />
     );
@@ -118,6 +122,7 @@ describe("Keyboard navigation", () => {
         onSelect={(sel) => selections.push(sel)}
         onContextMenu={() => {}}
         onRunTask={() => {}}
+        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );

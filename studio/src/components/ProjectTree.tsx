@@ -9,6 +9,7 @@ interface ProjectTreeProps {
   onToggleExpand: (path: number[]) => void;
   onContextMenu: (path: number[], node: TreeNode, x: number, y: number) => void;
   onRunTask: (path: number[], node: TreeNode) => void;
+  onRunAll: (leaves: { path: number[]; node: TreeNode }[]) => void;
 }
 
 interface FlatEntry {
@@ -86,6 +87,15 @@ function collectLeaves(node: TreeNode): { status: string | undefined }[] {
   return result;
 }
 
+function buildLeafEntries(node: TreeNode, path: number[]): { path: number[]; node: TreeNode }[] {
+  if (!node.children) return [{ path, node }];
+  const result: { path: number[]; node: TreeNode }[] = [];
+  for (let i = 0; i < node.children.length; i++) {
+    result.push(...buildLeafEntries(node.children[i], [...path, i]));
+  }
+  return result;
+}
+
 export function ProjectTree({
   root,
   activeSelection,
@@ -94,6 +104,7 @@ export function ProjectTree({
   onToggleExpand,
   onContextMenu,
   onRunTask,
+  onRunAll,
 }: ProjectTreeProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const flatList = buildFlatList(root, expandedPaths);
@@ -187,6 +198,7 @@ export function ProjectTree({
         onToggleExpand={onToggleExpand}
         onContextMenu={onContextMenu}
         onRunTask={onRunTask}
+        onRunAll={onRunAll}
         flatList={flatList}
       />
     </div>
@@ -204,6 +216,7 @@ interface TreeNodeComponentProps {
   onToggleExpand: (path: number[]) => void;
   onContextMenu: (path: number[], node: TreeNode, x: number, y: number) => void;
   onRunTask: (path: number[], node: TreeNode) => void;
+  onRunAll: (leaves: { path: number[]; node: TreeNode }[]) => void;
   flatList: FlatEntry[];
 }
 
@@ -218,6 +231,7 @@ function TreeNodeComponent({
   onToggleExpand,
   onContextMenu,
   onRunTask,
+  onRunAll,
   flatList,
 }: TreeNodeComponentProps) {
   const isContainer = node.children !== undefined;
@@ -258,13 +272,25 @@ function TreeNodeComponent({
   let aggIcon = "○";
   let aggPassed = 0;
   let aggTotal = 0;
+  let hasDescendantRunning = false;
+  let descendantLeaves: { path: number[]; node: TreeNode }[] = [];
   if (isActionPlanBranch) {
     const leaves = collectLeaves(node);
     const agg = aggregateStatus(leaves);
     aggIcon = agg.icon;
     aggPassed = agg.passed;
     aggTotal = agg.total;
+    hasDescendantRunning = leaves.some((l) => l.status === "running");
+    // Build full leaf entries for Run all
+    descendantLeaves = buildLeafEntries(node, path);
   }
+
+  const handleRunAllClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!hasDescendantRunning && descendantLeaves.length > 0) {
+      onRunAll(descendantLeaves);
+    }
+  };
 
   if (isContainer) {
     return (
@@ -284,6 +310,16 @@ function TreeNodeComponent({
           {isActionPlanBranch && (
             <span className="tree-aggregate">[{aggPassed}/{aggTotal}]</span>
           )}
+          {isActionPlanBranch && (
+            <button
+              className={`tree-run-btn tree-run-all-btn${hasDescendantRunning ? " tree-run-btn--running" : ""}`}
+              onClick={handleRunAllClick}
+              disabled={hasDescendantRunning || aggTotal === 0}
+              title={hasDescendantRunning ? "Running..." : "Run all"}
+            >
+              {hasDescendantRunning ? "⟳" : "▶"} Run all
+            </button>
+          )}
         </div>
         {isExpanded &&
           node.children!.map((child, i) => (
@@ -299,6 +335,7 @@ function TreeNodeComponent({
               onToggleExpand={onToggleExpand}
               onContextMenu={onContextMenu}
               onRunTask={onRunTask}
+              onRunAll={onRunAll}
               flatList={flatList}
             />
           ))}
