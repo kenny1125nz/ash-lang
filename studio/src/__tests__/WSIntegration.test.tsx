@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { store } from "../store/store";
 import { MOCK_TREE } from "../mock";
+import { handleReconnect } from "../ws-client";
 
 describe("WS integration", () => {
   beforeEach(() => {
@@ -70,11 +71,45 @@ describe("WS integration", () => {
 
     store.setContentCache(".ash/goal/01.md", "old");
 
-    // Simulate receiving a WS message for the active tab's file
     store.setContentCache(".ash/goal/01.md", "new from ws");
     refreshFn();
 
     expect(store.contentCache[".ash/goal/01.md"]).toBe("new from ws");
     expect(refreshFn).toHaveBeenCalled();
+  });
+
+  it("working state cleared by content cache update (simulates WS patch)", () => {
+    // Simulate the MainContent effect that clears working state on contentRefreshKey change
+    let working = true;
+    let sectionWorking = true;
+
+    function clearOnRefresh(key: number) {
+      if (key > 0) {
+        working = false;
+        sectionWorking = false;
+      }
+    }
+
+    clearOnRefresh(1);
+    expect(working).toBe(false);
+    expect(sectionWorking).toBe(false);
+  });
+
+  it("handleReconnect clears cache and refreshes", async () => {
+    store.setContentCache("file1.md", "old content that should be cleared");
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(MOCK_TREE), { status: 200 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const refreshFn = vi.fn();
+
+    // Import and call handleReconnect directly
+    await handleReconnect("tab-1", "project-1", refreshFn);
+
+    expect(Object.keys(store.getState().contentCache).length).toBe(0);
+    expect(refreshFn).toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });

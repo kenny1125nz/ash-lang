@@ -1,7 +1,11 @@
 import { store } from "./store/store";
 import { WS_ORIGIN, ASHD_ORIGIN } from "./config";
 
-export function openTabSocket(tabId: string, projectId: string, onRefresh: () => void) {
+export function openTabSocket(
+  tabId: string,
+  projectId: string,
+  onRefresh: () => void,
+) {
   closeTabSocket(tabId);
 
   const url = `${WS_ORIGIN}/projects/${encodeURIComponent(projectId)}/ws`;
@@ -9,14 +13,20 @@ export function openTabSocket(tabId: string, projectId: string, onRefresh: () =>
   let ws: WebSocket;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempts = 0;
+  let isFirstOpen = true;
 
   function connect() {
     ws = new WebSocket(url);
 
     ws.onopen = () => {
       reconnectAttempts = 0;
-      store.setAshdConnected(true);
       store.setWsSocket(tabId, ws);
+      store.setAshdConnected(true);
+
+      if (!isFirstOpen) {
+        handleReconnect(tabId, projectId, onRefresh);
+      }
+      isFirstOpen = false;
     };
 
     ws.onmessage = (event) => {
@@ -25,8 +35,7 @@ export function openTabSocket(tabId: string, projectId: string, onRefresh: () =>
         if (data.op === "update" && data.path) {
           store.setContentCache(data.path, data.value);
 
-          const tab = store.getState().tabs.find((t) => t.id === tabId);
-          if (tab && tab.id === store.getState().activeTabId) {
+          if (store.getState().activeTabId === tabId) {
             onRefresh();
           }
         }
@@ -69,6 +78,29 @@ export function openTabSocket(tabId: string, projectId: string, onRefresh: () =>
 
   connect();
   return cleanup;
+}
+
+export async function handleReconnect(
+  tabId: string,
+  projectId: string,
+  onRefresh: () => void,
+) {
+  store.setAshdConnected(true);
+  store.clearContentCache();
+
+  try {
+    const treeRes = await fetch(
+      `${ASHD_ORIGIN}/projects/${encodeURIComponent(projectId)}/`
+    );
+    if (treeRes.ok) {
+      const tree = await treeRes.json();
+      store.setTreeRoot(tabId, tree);
+    }
+  } catch {
+    // tree re-fetch failed; tree root stays as-is
+  }
+
+  onRefresh();
 }
 
 export function closeTabSocket(tabId: string) {

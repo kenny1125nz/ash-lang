@@ -179,6 +179,14 @@ export function MainContent({
     loadContent(paths);
   }, [treeRoot, selectionPath, loadContent, projectId, contentRefreshKey]);
 
+  // Clear working state when a WS patch arrives (contentRefreshKey increments)
+  useEffect(() => {
+    if (contentRefreshKey > 0) {
+      setWorking(false);
+      setSectionWorking(false);
+    }
+  }, [contentRefreshKey]);
+
   const handleSectionSelect = useCallback((section: SectionNode | null) => {
     setSelectedSection(section);
     if (section) {

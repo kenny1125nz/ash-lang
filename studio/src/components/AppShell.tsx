@@ -127,7 +127,6 @@ export function AppShell() {
   let treeRoot: TreeNode | null = null;
   let selectionPath: number[] = [];
   let projectId = "";
-  let wsSocket = null;
 
   if (activeTab) {
     statusPath = activeTab.projectPath;
