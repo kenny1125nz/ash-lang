@@ -1,4 +1,9 @@
+pub mod actor;
+pub mod assembly;
 pub mod compact;
+pub mod discovery;
+pub mod pipeline;
+pub mod sections;
 pub mod date;
 pub mod executor;
 pub mod interpolation;

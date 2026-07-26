@@ -8,7 +8,9 @@ use log::{debug, info, warn};
 use crate::engine::{self, ExecuteRequest, ExecuteResponse};
 use crate::lang::ast::Script;
 use crate::lang::parser::parse_str;
+use crate::runtime::discovery;
 use crate::runtime::interpolation::Interpolation;
+use crate::runtime::pipeline;
 use crate::runtime::scope::ScopeRef;
 use crate::AshError;
 
@@ -28,6 +30,7 @@ pub struct Task {
     pub model: Option<String>,
     pub compact: Option<String>,
     pub on_fail: String,
+    pub actors_opt_out: bool,
 }
 
 /// A group of tasks sharing the same numeric prefix at the same directory level.
@@ -57,6 +60,9 @@ pub struct WalkConfig {
     pub default_model: String,
     pub parallel: ParallelMode,
     pub session: bool,
+    pub cli_actor_file: Option<PathBuf>,
+    pub cli_actors_dir: Option<PathBuf>,
+    pub force: bool,
 }
 
 impl Default for WalkConfig {
@@ -69,6 +75,9 @@ impl Default for WalkConfig {
             default_model: String::new(),
             parallel: ParallelMode::Prompt,
             session: false,
+            cli_actor_file: None,
+            cli_actors_dir: None,
+            force: false,
         }
     }
 }
@@ -160,6 +169,7 @@ pub struct Frontmatter {
     pub model: Option<String>,
     pub compact: Option<String>,
     pub on_fail: Option<String>,
+    pub actors: Option<bool>,
 }
 
 fn parse_frontmatter_lines(block: &str) -> Frontmatter {
@@ -179,6 +189,7 @@ fn parse_frontmatter_lines(block: &str) -> Frontmatter {
                 "model" => fm.model = Some(val),
                 "compact" => fm.compact = Some(val),
                 "on_fail" => fm.on_fail = Some(val),
+                "actors" => fm.actors = val.parse::<bool>().ok(),
                 _ => {}
             }
         }
@@ -220,6 +231,7 @@ fn read_task(file_path: &Path, content: &str) -> Option<Task> {
             model,
             compact: None,
             on_fail: "stop".to_string(),
+            actors_opt_out: false,
         });
     }
 
@@ -238,6 +250,7 @@ fn read_task(file_path: &Path, content: &str) -> Option<Task> {
         model: fm.model,
         compact: fm.compact,
         on_fail: fm.on_fail.unwrap_or_else(|| "stop".to_string()),
+        actors_opt_out: fm.actors == Some(false),
     })
 }
 
@@ -414,20 +427,42 @@ fn confirm_parallel(group_count: usize) -> bool {
 
 fn execute_md_task(task: &Task, config: &WalkConfig, eval: &mut dyn TaskExecutor) -> bool {
     let agent_name = task.agent.as_deref().unwrap_or(&config.default_agent);
-    let agent = engine::get(agent_name);
     let model = task.model.as_deref().unwrap_or(&config.default_model);
-    let prompt = interpolate_prompt(&task.prompt, eval);
+    let prompt = interpolate_prompt(&task.prompt, &task.path, &config.root, eval);
 
-    let req = ExecuteRequest {
-        prompt,
-        model: model.to_string(),
-        dir: String::new(),
-        session: config.session,
-        yes: false,
-    };
+    match discovery::resolve_actors(
+        &task.path,
+        task.actors_opt_out,
+        config.cli_actor_file.as_deref(),
+        config.cli_actors_dir.as_deref(),
+        &config.root,
+    ) {
+        Ok(Some(actor_pipeline)) => {
+            return pipeline::run_actor_pipeline(
+                &task.path,
+                &prompt,
+                task.agent.as_deref(),
+                task.model.as_deref(),
+                &actor_pipeline,
+                config,
+                None,
+            );
+        }
+        Ok(None) => {}
+        Err(e) => {
+            log::error!("actor resolution failed for {}: {}", task.path.display(), e);
+            return false;
+        }
+    }
 
-    let resp = if let Some(eng) = agent {
-        eng.execute(&req)
+    let resp = if let Some(eng) = engine::get(agent_name) {
+        eng.execute(&ExecuteRequest {
+            prompt,
+            model: model.to_string(),
+            dir: String::new(),
+            session: config.session,
+            yes: false,
+        })
     } else {
         ExecuteResponse {
             stdout: String::new(),
@@ -645,6 +680,17 @@ pub fn run_tree(config: WalkConfig, eval: &mut dyn TaskExecutor) -> i32 {
         return 0;
     }
 
+    if (config.cli_actor_file.is_some() || config.cli_actors_dir.is_some())
+        && has_actor_folder_in_tree(&config.root)
+    {
+        if config.force {
+            info!("--force set, CLI actor(s) override tree actors/ folders");
+        } else if !confirm_cli_actors_conflict() {
+            eprintln!("error: use --force to override tree actors/ folders with CLI actor(s)");
+            return 1;
+        }
+    }
+
     let total_groups = groups.len();
     let total_tasks = count_tasks_in_groups(&groups);
     info!("engine — dispatching {} groups ({} tasks)", total_groups, total_tasks);
@@ -652,6 +698,29 @@ pub fn run_tree(config: WalkConfig, eval: &mut dyn TaskExecutor) -> i32 {
     if config.dry_run {
         for (i, group) in groups.iter().enumerate() {
             dry_run_group(group, i, total_groups, &config);
+        }
+        for group in &groups {
+            for task in &group.files {
+                if task.kind == TaskKind::Markdown {
+                    if let Ok(Some(ref pipeline)) = discovery::resolve_actors(
+                        &task.path,
+                        task.actors_opt_out,
+                        config.cli_actor_file.as_deref(),
+                        config.cli_actors_dir.as_deref(),
+                        &config.root,
+                    ) {
+                        pipeline::run_actor_pipeline(
+                            &task.path,
+                            "",
+                            task.agent.as_deref(),
+                            task.model.as_deref(),
+                            pipeline,
+                            &config,
+                            None,
+                        );
+                    }
+                }
+            }
         }
         println!("{} tasks (dry-run)", total_tasks);
         return 0;
@@ -748,16 +817,64 @@ pub fn run_tree(config: WalkConfig, eval: &mut dyn TaskExecutor) -> i32 {
     }
 }
 
-fn interpolate_prompt(prompt: &str, eval: &dyn TaskExecutor) -> String {
+fn has_actor_folder_in_tree(root: &Path) -> bool {
+    if !root.is_dir() {
+        return false;
+    }
+    let mut dirs: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        if dir.join("actors").is_dir() {
+            return true;
+        }
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    if !name.starts_with('.') {
+                        dirs.push(path);
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn confirm_cli_actors_conflict() -> bool {
+    if !std::io::stdin().is_terminal() {
+        return false;
+    }
+    print!("actors/ folders exist in the target tree. Using --actor/--actors will ignore them. Continue? [y/N] ");
+    io::stdout().flush().ok();
+    let mut input = String::new();
+    io::stdin().read_line(&mut input).ok();
+    input.trim().eq_ignore_ascii_case("y")
+}
+
+fn interpolate_prompt(prompt: &str, task_path: &Path, root_dir: &Path, eval: &dyn TaskExecutor) -> String {
     let scope = eval.current_scope();
+    let target_dir = root_dir
+        .to_str()
+        .unwrap_or(".")
+        .to_string();
+    let target_file_name = task_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("unknown")
+        .to_string();
     Interpolation::resolve(
         prompt,
         move |name| {
-            scope
-                .lock()
-                .unwrap()
-                .get(name)
-                .map(|v| format!("{}", v))
+            match name {
+                "target_dir" => Some(target_dir.clone()),
+                "target_file_name" => Some(target_file_name.clone()),
+                _ => scope
+                    .lock()
+                    .unwrap()
+                    .get(name)
+                    .map(|v| format!("{}", v)),
+            }
         },
         move |cmd| crate::runtime::executor::Executor::new().run(cmd).map(|r| r.stdout),
     )

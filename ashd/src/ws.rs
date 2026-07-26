@@ -144,7 +144,6 @@ where
                 }
             }
             Ok(Message::Close(_)) => {
-                log::debug!("connection closed");
                 break;
             }
             Ok(Message::Ping(data)) => {
@@ -160,14 +159,20 @@ where
         }
     }
 
-    if let Some(ref instance_id) = connection_instance {
-        let frame = IncomingFrame {
-            verb: "DISCONNECT".to_string(),
-            instance_id: Some(instance_id.clone()),
-            body: String::new(),
-            reply_tx: reply_tx.clone(),
-        };
-        let _ = frame_tx.send(frame).await;
+    match connection_instance {
+        Some(ref instance_id) => {
+            log::info!("instance":% = instance_id; "connection closed — sent DISCONNECT");
+            let frame = IncomingFrame {
+                verb: "DISCONNECT".to_string(),
+                instance_id: Some(instance_id.clone()),
+                body: String::new(),
+                reply_tx: reply_tx.clone(),
+            };
+            let _ = frame_tx.send(frame).await;
+        }
+        None => {
+            log::debug!("connection closed (unauthenticated)");
+        }
     }
 
     write_handle.abort();

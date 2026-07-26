@@ -316,6 +316,9 @@ fn run() -> i32 {
     let mut continue_on_error = false;
     let mut yes_mode = false;
     let mut session_mode = false;
+    let mut force = false;
+    let mut cli_actor_file: Option<String> = None;
+    let mut cli_actors_dir: Option<String> = None;
     let mut agent_spec: Option<String> = None;
     let mut config_override: Option<String> = None;
     let mut positional: Vec<String> = Vec::new();
@@ -328,6 +331,19 @@ fn run() -> i32 {
             "--continue-on-error" | "-k" => continue_on_error = true,
             "--yes" | "-y" => yes_mode = true,
             "--session" | "-S" => session_mode = true,
+            "--force" => force = true,
+            "--actor" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    cli_actor_file = Some(args[i].clone());
+                }
+            }
+            "--actors" => {
+                if i + 1 < args.len() {
+                    i += 1;
+                    cli_actors_dir = Some(args[i].clone());
+                }
+            }
             "--agent" => {
                 if i + 1 < args.len() {
                     i += 1;
@@ -353,6 +369,15 @@ fn run() -> i32 {
         // Don't override default_agent here — ensure_agents_registered may register it
     }
 
+    if cli_actor_file.is_some() && cli_actors_dir.is_some() {
+        eprintln!("error: --actor and --actors are mutually exclusive");
+        ash::telemetry::shutdown();
+        return 1;
+    }
+
+    let cli_actor_path = cli_actor_file.as_ref().map(std::path::PathBuf::from);
+    let cli_actors_path = cli_actors_dir.as_ref().map(std::path::PathBuf::from);
+
     if let Some(path) = positional.first() {
         ash::telemetry::set_workflow_path(path.clone());
     }
@@ -370,6 +395,9 @@ fn run() -> i32 {
                 default_model,
                 parallel: if yes_mode { ParallelMode::Allow } else { ParallelMode::Prompt },
                 session: session_mode,
+                cli_actor_file: cli_actor_path,
+                cli_actors_dir: cli_actors_path,
+                force,
             }, &mut eval);
             ash::telemetry::shutdown();
             return code;

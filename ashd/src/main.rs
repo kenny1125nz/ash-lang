@@ -1,9 +1,11 @@
 mod channel;
 mod config;
 mod connection;
+mod projects;
 mod registry;
 mod relay;
 mod router;
+mod server;
 mod sinks;
 mod sources;
 mod spawner;
@@ -18,9 +20,11 @@ use tokio::sync::mpsc;
 use crate::channel::WorkflowEvent;
 use crate::config::{AshdConfig, ConcurrencyMode};
 use crate::connection::ConnectionMap;
+use crate::projects::ProjectStore;
 use crate::registry::ProcessRegistry;
 use crate::relay::RelayPipeline;
 use crate::router::FrameRouter;
+use crate::server::AppState;
 use crate::sources::folder::FolderSource;
 use crate::spawner::spawn_and_relay;
 use crate::ws::{WsServer, CLOSE_SENTINEL};
@@ -60,6 +64,23 @@ async fn main() -> anyhow::Result<()> {
     // Start WebSocket server
     let ws_server = WsServer::new(config.daemon.ws_listen.clone(), frame_tx.clone());
     let ws_handle = tokio::spawn(async move { ws_server.start().await });
+
+    // Start HTTP server (if configured)
+    let http_handle = if let Some(ref http_cfg) = config.daemon.http {
+        let http_listen = http_cfg.listen.clone();
+        let app_state = AppState {
+            projects: Arc::new(ProjectStore::new()),
+            pwa_path: http_cfg.pwa_path.clone(),
+        };
+        let handle = tokio::spawn(async move {
+            if let Err(e) = crate::server::start_http_server(&http_listen, app_state).await {
+                log::error!("HTTP server error: {}", e);
+            }
+        });
+        Some(handle)
+    } else {
+        None
+    };
 
     // Start frame router
     let router = FrameRouter::new(
@@ -174,11 +195,12 @@ async fn main() -> anyhow::Result<()> {
     let _ = spawn_handle.await;
     log::info!("event loop stopped");
 
-    // 5. Send SIGTERM to child processes
-    {
+    // 5. Send SIGTERM to child processes and wait for them
+    let child_count = {
         let pids = active_pids.lock().unwrap();
-        if !pids.is_empty() {
-            log::info!("terminating {} child process(es)", pids.len());
+        let count = pids.len();
+        if count > 0 {
+            log::info!("terminating {} child process(es)", count);
             for pid in pids.iter() {
                 log::debug!("sending SIGTERM to pid={}", pid);
                 let _ = std::process::Command::new("kill")
@@ -187,15 +209,14 @@ async fn main() -> anyhow::Result<()> {
                     .output();
             }
         }
-    }
+        count
+    };
 
-    // 6. Wait grace_period_secs
-    let grace = cfg.daemon.grace_period_secs;
-    log::info!("waiting {}s for child processes to exit...", grace);
-    tokio::time::sleep(Duration::from_secs(grace)).await;
+    if child_count > 0 {
+        let grace = cfg.daemon.grace_period_secs;
+        log::info!("waiting {}s for child processes to exit...", grace);
+        tokio::time::sleep(Duration::from_secs(grace)).await;
 
-    // 7. SIGKILL any remaining children
-    {
         let pids = active_pids.lock().unwrap();
         if !pids.is_empty() {
             log::warn!("force-killing {} remaining child process(es)", pids.len());
@@ -212,8 +233,11 @@ async fn main() -> anyhow::Result<()> {
     connection_map.broadcast(CLOSE_SENTINEL);
     tokio::time::sleep(Duration::from_millis(100)).await;
 
-    // 9. Abort WS + router handles
+    // 9. Abort WS + HTTP + router handles
     ws_handle.abort();
+    if let Some(h) = http_handle {
+        h.abort();
+    }
     router_handle.abort();
     let _ = ws_handle.await;
     let _ = router_handle.await;
@@ -231,6 +255,10 @@ fn check_config() -> anyhow::Result<()> {
         Ok(config) => {
             println!("Configuration OK");
             println!("  WebSocket: {}", config.daemon.ws_listen);
+            if let Some(ref http) = config.daemon.http {
+                println!("  HTTP: {}", http.listen);
+                println!("  PWA path: {}", http.pwa_path);
+            }
             println!("  Sources: {}", config.sources.len());
             for src in &config.sources {
                 println!("    - {} ({})", src.name, src.source_type);

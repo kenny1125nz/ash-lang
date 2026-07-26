@@ -10,6 +10,8 @@ use crate::lang::parser::parse_str;
 use crate::runtime::scope::Scope;
 use crate::lang::token::TokenKind;
 use crate::runtime::value::Value;
+use crate::telemetry;
+use std::time::Instant;
 
 pub fn is_tty() -> bool {
     io::stdin().is_terminal()
@@ -23,11 +25,49 @@ pub fn run_repl(eval: &mut Evaluator) -> i32 {
     println!("ash REPL. Type .help for commands, Ctrl-D to exit.");
     println!();
 
-    if is_tty() {
+    if eval.telemetry_ctx.is_none() && telemetry::is_enabled() {
+        eval.telemetry_ctx = Some(telemetry::context::SpanContext::root());
+    }
+
+    let start = if eval.telemetry_ctx.is_some() {
+        if let Some(ref ctx) = eval.telemetry_ctx {
+            telemetry::emit(
+                ctx.clone(),
+                telemetry::event::EventKind::SessionStart,
+                serde_json::json!({"mode": "repl"}),
+            );
+        }
+        Some(Instant::now())
+    } else {
+        None
+    };
+
+    let exit_code = if is_tty() {
         run_repl_tty(eval)
     } else {
         run_repl_piped(eval)
+    };
+
+    if let Some(ref ctx) = eval.telemetry_ctx {
+        let duration_ms = start.map(|s| s.elapsed().as_millis() as u64).unwrap_or(0);
+        let exit_val = eval.get_var("?").unwrap_or(crate::runtime::value::Value::Int(exit_code as i64));
+        let code = match exit_val {
+            crate::runtime::value::Value::Int(i) => i,
+            _ => exit_code as i64,
+        };
+        telemetry::emit(
+            ctx.clone(),
+            telemetry::event::EventKind::SessionEnd,
+            serde_json::json!({
+                "duration_ms": duration_ms,
+                "exit_code": code,
+                "ok": exit_code == 0,
+                "mode": "repl",
+            }),
+        );
     }
+
+    exit_code
 }
 
 fn run_repl_piped(eval: &mut Evaluator) -> i32 {

@@ -43,6 +43,7 @@ impl FrameRouter {
         while let Some(frame) = frame_rx.recv().await {
             match frame.verb.as_str() {
                 "TEL" => {
+                    log::debug!("TEL from {}: {}", frame.instance_id.as_deref().unwrap_or("?"), &frame.body[..frame.body.len().min(200)]);
                     self.relay_pipeline.forward(&frame.body);
                 }
                 "STA" => {
@@ -55,7 +56,7 @@ impl FrameRouter {
                     let status = parts[1].to_string();
                     let workflow_path = parts[2..].join(":");
 
-                    log::info!("instance":% = instance_id, "status":% = status, "path":% = workflow_path; "STA frame");
+                    log::info!("instance":% = instance_id, "status":% = status, "path":% = workflow_path; "STA:{}", frame.body);
 
                     if let Some(source_name) = self.workflow_to_source.get(&workflow_path) {
                         self.process_registry

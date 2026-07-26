@@ -282,6 +282,9 @@ impl Evaluator {
             default_model: model_str,
             parallel: ParallelMode::Prompt,
             session: false,
+            cli_actor_file: None,
+            cli_actors_dir: None,
+            force: false,
         };
 
         let exit_code = tree::run_tree(config, self);

@@ -31,11 +31,11 @@ impl WsClient {
 
             match self.connect_and_run(url, &rx) {
                 Ok(()) => {
-                    eprintln!("[as WS] clean shutdown");
+                    log::info!("[as WS] clean shutdown");
                     return;
                 }
                 Err(e) => {
-                    eprintln!("[as WS] {} — reconnecting in {:?}", e, backoff);
+                    log::info!("[as WS] connect: {} — reconnecting in {}s", e, backoff.as_secs());
                     if self.shutdown.load(Ordering::Relaxed) {
                         return;
                     }
@@ -53,6 +53,7 @@ impl WsClient {
     ) -> Result<(), String> {
         let (mut ws, _) =
             tungstenite::connect(url).map_err(|e| format!("connect: {}", e))?;
+        log::info!("[as WS] connected");
 
         if let tungstenite::stream::MaybeTlsStream::Plain(tcp) = ws.get_ref() {
             tcp.set_nonblocking(true)
