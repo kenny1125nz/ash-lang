@@ -143,7 +143,6 @@ export function AppShell() {
       <MainContent
         treeRoot={treeRoot}
         selectionPath={selectionPath}
-        projectPath={statusPath || ""}
         projectId={projectId}
       />
       <StatusBar

@@ -9,7 +9,6 @@ import { ASHD_ORIGIN } from "../config";
 interface MainContentProps {
   treeRoot: TreeNode | null;
   selectionPath: number[];
-  projectPath: string;
   projectId: string;
 }
 
@@ -74,10 +73,13 @@ function getFetchPaths(root: TreeNode, selection: number[]): string[] {
     .map((child) => `${prefix}/${child.name}`);
 }
 
+function cachePath(projectId: string, path: string): string {
+  return `${projectId}::${path}`;
+}
+
 export function MainContent({
   treeRoot,
   selectionPath,
-  projectPath,
   projectId,
 }: MainContentProps) {
   const [contentState, setContentState] = useState<ContentState>({ kind: "idle" });
@@ -92,7 +94,8 @@ export function MainContent({
       const results: string[] = [];
 
       for (const path of paths) {
-        const cached = store.contentCache[path];
+        const ck = cachePath(projectId, path);
+        const cached = store.contentCache[ck];
         if (cached) {
           results.push(cached);
           continue;
@@ -111,7 +114,7 @@ export function MainContent({
           }
 
           const text = await res.text();
-          store.setContentCache(path, text);
+          store.setContentCache(ck, text);
           store.setAshdConnected(true);
           results.push(text);
         } catch {
@@ -149,8 +152,8 @@ export function MainContent({
       return;
     }
 
-    if (paths.every((p) => store.contentCache[p])) {
-      const text = paths.map((p) => store.contentCache[p]).join("\n");
+    if (paths.every((p) => store.contentCache[cachePath(projectId, p)])) {
+      const text = paths.map((p) => store.contentCache[cachePath(projectId, p)]).join("\n");
       setContentState({ kind: "content", text });
       return;
     }

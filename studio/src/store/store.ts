@@ -96,6 +96,11 @@ class Store {
     this.emit();
   }
 
+  clearContentCache() {
+    this.state = { ...this.state, contentCache: {} };
+    this.emit();
+  }
+
   setAshdConnected(connected: boolean) {
     this.state = { ...this.state, ashdConnected: connected };
     this.emit();
