@@ -24,12 +24,14 @@ use crate::projects::{
     build_tree, derive_project_id, read_file_content, save_project_to_file, scaffold_project,
     validate_and_canonicalize, ProjectStore,
 };
+use crate::registry::ProcessRegistry;
 
 #[derive(Clone)]
 pub struct AppState {
     pub projects: Arc<ProjectStore>,
     pub pwa_path: String,
     pub project_watcher: Arc<ProjectWatcherManager>,
+    pub process_registry: Arc<ProcessRegistry>,
 }
 
 #[derive(Deserialize)]
@@ -452,6 +454,13 @@ async fn run_handler(
         cmd.arg(&actors_path);
     }
 
+    // Register in process registry
+    let registry = state.process_registry.clone();
+    let reg_id = task_id.clone();
+    let reg_path = abs_path_str.clone();
+    let (_tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    registry.update(reg_id, "running".into(), reg_path, _tx);
+
     let pid = task_id.clone();
     tokio::spawn(async move {
         let result = cmd.spawn();
@@ -760,6 +769,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = InstructPayload {
@@ -789,6 +799,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = InstructPayload {
@@ -819,6 +830,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = InstructPayload {
@@ -849,6 +861,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = InstructPayload {
@@ -879,6 +892,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = InstructPayload {
@@ -909,6 +923,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = OpenProjectPayload { path: ".ash/goal/f.md".into() };
@@ -934,6 +949,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = OpenProjectPayload { path: "../outside.md".into() };
@@ -959,6 +975,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = RunPayload {
@@ -991,6 +1008,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = RunPayload {
@@ -1023,6 +1041,7 @@ mod tests {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
 
         let payload = RunPayload {
@@ -1051,10 +1070,12 @@ mod tests {
         let store = Arc::new(ProjectStore::new());
         store.add(project_id.clone(), tmp.clone());
         let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
         let state = AppState {
             projects: store,
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
+            process_registry: reg,
         };
 
         let payload = RunPayload {
@@ -1068,6 +1089,77 @@ mod tests {
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
             .into_response();
         assert_eq!(resp.status(), 400);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_run_actor_set_with_container() {
+        let tmp = std::env::temp_dir().join("ashd-test-run-actor");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("t.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+            process_registry: reg,
+        };
+
+        let payload = RunPayload {
+            task_path: None,
+            container_path: Some(".ash/goal/".into()),
+            agent: None,
+            model: None,
+            actor_set: Some("quality".into()),
+        };
+
+        let resp = run_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 200);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_run_registers_in_process_registry() {
+        let tmp = std::env::temp_dir().join("ashd-test-run-registry");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("t.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+            process_registry: reg.clone(),
+        };
+
+        let payload = RunPayload {
+            task_path: Some(".ash/goal/t.md".into()),
+            container_path: None,
+            agent: None,
+            model: None,
+            actor_set: None,
+        };
+
+        let count_before = reg.len();
+        let _resp = run_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        let count_after = reg.len();
+
+        assert_eq!(count_after, count_before + 1, "process should be registered in ProcessRegistry");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

@@ -91,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
             projects: project_store,
             pwa_path: http_cfg.pwa_path.clone(),
             project_watcher,
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
         };
         let handle = tokio::spawn(async move {
             if let Err(e) = crate::server::start_http_server(&http_listen, app_state).await {

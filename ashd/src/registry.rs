@@ -77,6 +77,10 @@ impl ProcessRegistry {
         let mut sources = self.source_names.lock().unwrap();
         sources.insert(instance_id, source_name);
     }
+
+    pub fn len(&self) -> usize {
+        self.inner.lock().unwrap().len()
+    }
 }
 
 #[cfg(test)]
