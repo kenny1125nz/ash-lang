@@ -77,6 +77,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/projects/{id}/instruct", post(instruct_handler))
         .route("/projects/{id}/open", post(open_handler))
         .route("/projects/{id}/run", post(run_handler))
+        .route("/ash/{ash_id}/ws", get(ash_ws_handler))
         .route("/projects", post(open_project))
         .fallback_service(pwa_service)
         .with_state(state)
@@ -551,6 +552,48 @@ async fn run_handler(
     });
 
     Json(json!({ "task_id": task_id })).into_response()
+}
+
+async fn ash_ws_handler(
+    Path(ash_id): Path<String>,
+    req: Request,
+) -> Response {
+    let upgrade = req.extensions().get::<hyper::upgrade::OnUpgrade>().cloned();
+
+    match upgrade {
+        Some(on_upgrade) => {
+            let aid = ash_id.clone();
+            tokio::spawn(async move {
+                match on_upgrade.await {
+                    Ok(upgraded) => {
+                        let io = TokioIo::new(upgraded);
+                        let ws_stream: WebSocketStream<TokioIo<hyper::upgrade::Upgraded>> =
+                            WebSocketStream::from_raw_socket(io, Role::Server, None).await;
+                        let (mut _sender, mut receiver) = ws_stream.split();
+                        while let Some(msg) = receiver.next().await {
+                            match msg {
+                                Ok(tokio_tungstenite::tungstenite::Message::Close(_)) => break,
+                                _ => {}
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        log::error!("ash ws upgrade failed for {}: {}", aid, e);
+                    }
+                }
+            });
+
+            Response::builder()
+                .status(101)
+                .header("Upgrade", "websocket")
+                .header("Connection", "Upgrade")
+                .body(axum::body::Body::empty())
+                .unwrap()
+        }
+        None => {
+            (StatusCode::BAD_REQUEST, "not a websocket upgrade request").into_response()
+        }
+    }
 }
 
 fn broadcast_status_patch(watcher: &Arc<ProjectWatcherManager>, project_id: &str, rel_path: &str, status: &str) {

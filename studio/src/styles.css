@@ -876,6 +876,84 @@ body {
   padding: 24px 0;
 }
 
+/* Pipeline view */
+
+.pipeline-view {
+  padding: 8px 0 8px 24px;
+}
+
+.pipeline-empty {
+  color: var(--fg-muted);
+  font-size: 12px;
+  padding: 4px 0;
+}
+
+.pipeline-step {
+  padding: 4px 0;
+}
+
+.pipeline-step--failed {
+  background: rgba(244, 71, 71, 0.06);
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-left: 2px solid #f44747;
+}
+
+.pipeline-step-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pipeline-step-icon {
+  width: 16px;
+  text-align: center;
+}
+
+.pipeline-step-actor {
+  color: var(--fg-primary);
+  min-width: 80px;
+}
+
+.pipeline-step-agent {
+  color: var(--fg-secondary);
+  min-width: 60px;
+}
+
+.pipeline-step-duration {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 40px;
+}
+
+.pipeline-toggle {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 11px;
+  padding: 0 4px;
+}
+
+.pipeline-toggle:hover {
+  text-decoration: underline;
+}
+
+.pipeline-output {
+  background: var(--bg-tertiary);
+  padding: 6px 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  margin: 4px 0 0 24px;
+}
+
+.pipeline-output--stderr {
+  color: #f44747;
+}
+
 /* Context menu */
 
 .tree-context-menu {
