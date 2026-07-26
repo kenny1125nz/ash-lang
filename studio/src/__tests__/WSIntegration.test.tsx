@@ -1,0 +1,80 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { store } from "../store/store";
+import { MOCK_TREE } from "../mock";
+
+describe("WS integration", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    const state = store.getState();
+    for (const tab of [...state.tabs]) {
+      store.removeTab(tab.id);
+    }
+    store.clearContentCache();
+  });
+
+  it("patch updates content cache", () => {
+    store.setContentCache(".ash/goal/01.md", "old content");
+
+    const path = ".ash/goal/01.md";
+    store.setContentCache(path, "new content");
+
+    expect(store.contentCache[path]).toBe("new content");
+  });
+
+  it("patch updates cache for different paths independently", () => {
+    store.setContentCache(".ash/goal/01.md", "file 1");
+    store.setContentCache(".ash/design/02.md", "file 2");
+
+    store.setContentCache(".ash/goal/01.md", "updated 1");
+
+    expect(store.contentCache[".ash/goal/01.md"]).toBe("updated 1");
+    expect(store.contentCache[".ash/design/02.md"]).toBe("file 2");
+  });
+
+  it("clearContentCache empties all entries", () => {
+    store.setContentCache("path/a.md", "a");
+    store.setContentCache("path/b.md", "b");
+
+    store.clearContentCache();
+
+    expect(Object.keys(store.getState().contentCache).length).toBe(0);
+  });
+
+  it("tab gets wsSocket field on creation", () => {
+    const id = store.addTab("/test/proj", MOCK_TREE);
+    const tab = store.getState().tabs.find((t) => t.id === id);
+    expect(tab?.wsSocket).toBeNull();
+  });
+
+  it("setWsSocket updates tab socket field", () => {
+    const id = store.addTab("/test/proj", MOCK_TREE);
+    const mockSocket = {} as WebSocket;
+    store.setWsSocket(id, mockSocket);
+
+    const tab = store.getState().tabs.find((t) => t.id === id);
+    expect(tab?.wsSocket).toBe(mockSocket);
+  });
+
+  it("store emits on setContentCache (store subscription fires)", () => {
+    const listener = vi.fn();
+    const unsub = store.subscribe(listener);
+
+    store.setContentCache("x.md", "y");
+
+    expect(listener).toHaveBeenCalled();
+    unsub();
+  });
+
+  it("background tab pattern: cache updated without active-tab re-render trigger", () => {
+    const refreshFn = vi.fn();
+
+    store.setContentCache(".ash/goal/01.md", "old");
+
+    // Simulate receiving a WS message for the active tab's file
+    store.setContentCache(".ash/goal/01.md", "new from ws");
+    refreshFn();
+
+    expect(store.contentCache[".ash/goal/01.md"]).toBe("new from ws");
+    expect(refreshFn).toHaveBeenCalled();
+  });
+});

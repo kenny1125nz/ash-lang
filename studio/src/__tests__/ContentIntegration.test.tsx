@@ -24,6 +24,21 @@ const tree: TreeNode = {
   ],
 };
 
+function mc(props: {
+  treeRoot?: TreeNode;
+  selectionPath?: number[];
+  projectId?: string;
+}) {
+  return (
+    <MainContent
+      treeRoot={props.treeRoot ?? tree}
+      selectionPath={props.selectionPath ?? []}
+      projectId={props.projectId ?? "test-id"}
+      contentRefreshKey={0}
+    />
+  );
+}
+
 describe("Content integration", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -48,6 +63,7 @@ describe("Content integration", () => {
         treeRoot={tree}
         selectionPath={[0]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
 
@@ -71,6 +87,7 @@ describe("Content integration", () => {
         treeRoot={tree}
         selectionPath={[0, 0]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
 
@@ -92,6 +109,7 @@ describe("Content integration", () => {
         treeRoot={tree}
         selectionPath={[1, 0]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
 
@@ -116,6 +134,7 @@ describe("Content integration", () => {
         treeRoot={treeWithAll}
         selectionPath={[0]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
     expect(screen.getByText(/Monitor surface/)).toBeTruthy();
@@ -125,6 +144,7 @@ describe("Content integration", () => {
         treeRoot={treeWithAll}
         selectionPath={[1]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
     expect(screen.getByText(/Actor management/)).toBeTruthy();
@@ -134,6 +154,7 @@ describe("Content integration", () => {
         treeRoot={treeWithAll}
         selectionPath={[2]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
     expect(screen.getByText(/Quality dashboard/)).toBeTruthy();
@@ -145,6 +166,7 @@ describe("Content integration", () => {
         treeRoot={tree}
         selectionPath={[]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
     expect(screen.getByText(/Select a file/)).toBeTruthy();
@@ -161,6 +183,7 @@ describe("Content integration", () => {
         treeRoot={tree}
         selectionPath={[0, 0]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
 
@@ -181,6 +204,7 @@ describe("Content integration", () => {
         treeRoot={tree}
         selectionPath={[1, 0]}
         projectId="test-id"
+        contentRefreshKey={0}
       />
     );
 
@@ -195,17 +219,11 @@ describe("Content integration", () => {
       throw new Error("intentional render failure");
     };
 
-    let caught = false;
-    const originalError = console.error;
-    console.error = () => { caught = true; };
-
     const { container } = render(
       <MarkdownErrorBoundary rawContent="# Raw\nmarkdown text">
         <ThrowingChild />
       </MarkdownErrorBoundary>
     );
-
-    console.error = originalError;
 
     expect(container.querySelector(".render-error-warning")).toBeTruthy();
     const rawEl = container.querySelector(".render-error-raw");

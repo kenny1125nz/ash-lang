@@ -37,6 +37,7 @@ class Store {
       treeRoot,
       activeSelection: null,
       expandedPaths: new Set<string>(),
+      wsSocket: null,
     };
     this.state = {
       ...this.state,
@@ -83,6 +84,14 @@ class Store {
   setTreeRoot(tabId: string, root: TreeNode | null) {
     const tabs = this.state.tabs.map((t) =>
       t.id === tabId ? { ...t, treeRoot: root } : t
+    );
+    this.state = { ...this.state, tabs };
+    this.emit();
+  }
+
+  setWsSocket(tabId: string, socket: WebSocket | null) {
+    const tabs = this.state.tabs.map((t) =>
+      t.id === tabId ? { ...t, wsSocket: socket } : t
     );
     this.state = { ...this.state, tabs };
     this.emit();

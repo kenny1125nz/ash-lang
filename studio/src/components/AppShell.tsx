@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { store } from "../store/store";
 import { StoreState, TreeNode } from "../types";
 import { TabBar } from "./TabBar";
@@ -8,6 +8,7 @@ import { StatusBar } from "./StatusBar";
 import { ProjectOpenOverlay } from "./ProjectOpenOverlay";
 import { ConfirmationDialog } from "./ConfirmationDialog";
 import { ASHD_ORIGIN } from "../config";
+import { openTabSocket, closeTabSocket } from "../ws-client";
 
 interface OpenResult {
   ok: boolean;
@@ -20,17 +21,45 @@ export function AppShell() {
   const [showOverlay, setShowOverlay] = useState(false);
   const [confirmBarePath, setConfirmBarePath] = useState<string | null>(null);
   const [treeWidth, setTreeWidth] = useState(260);
+  const [contentRefreshKey, setContentRefreshKey] = useState(0);
+  const cleanupsRef = useRef<Map<string, () => void>>(new Map());
 
   useEffect(() => {
     const unsub = store.subscribe(() => setSnapshot(store.getState()));
     return unsub;
   }, []);
 
+  useEffect(() => {
+    const tabs = snapshot.tabs;
+    const cleanupMap = cleanupsRef.current;
+    for (const tab of tabs) {
+      if (tab.treeRoot && !cleanupMap.has(tab.id) && tab.projectPath) {
+        const cleanup = openTabSocket(
+          tab.id,
+          tab.projectPath,
+          () => setContentRefreshKey((k) => k + 1)
+        );
+        cleanupMap.set(tab.id, cleanup);
+      }
+    }
+    for (const [id, cleanup] of cleanupMap) {
+      if (!tabs.find((t) => t.id === id)) {
+        cleanup();
+        cleanupMap.delete(id);
+      }
+    }
+  }, [snapshot.tabs]);
+
   const handleSwitchTab = useCallback((id: string) => {
     store.switchTab(id);
   }, []);
 
   const handleCloseTab = useCallback((id: string) => {
+    const cleanup = cleanupsRef.current.get(id);
+    if (cleanup) {
+      cleanup();
+      cleanupsRef.current.delete(id);
+    }
     store.removeTab(id);
   }, []);
 
@@ -98,6 +127,7 @@ export function AppShell() {
   let treeRoot: TreeNode | null = null;
   let selectionPath: number[] = [];
   let projectId = "";
+  let wsSocket = null;
 
   if (activeTab) {
     statusPath = activeTab.projectPath;
@@ -144,6 +174,7 @@ export function AppShell() {
         treeRoot={treeRoot}
         selectionPath={selectionPath}
         projectId={projectId}
+        contentRefreshKey={contentRefreshKey}
       />
       <StatusBar
         projectPath={statusPath}

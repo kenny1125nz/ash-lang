@@ -13,6 +13,7 @@ interface MainContentProps {
   treeRoot: TreeNode | null;
   selectionPath: number[];
   projectId: string;
+  contentRefreshKey: number;
 }
 
 type ContentState =
@@ -100,6 +101,7 @@ export function MainContent({
   treeRoot,
   selectionPath,
   projectId,
+  contentRefreshKey,
 }: MainContentProps) {
   const [contentState, setContentState] = useState<ContentState>({ kind: "idle" });
   const prevKeyRef = useRef("");
@@ -175,7 +177,7 @@ export function MainContent({
       return;
     }
     loadContent(paths);
-  }, [treeRoot, selectionPath, loadContent, projectId]);
+  }, [treeRoot, selectionPath, loadContent, projectId, contentRefreshKey]);
 
   const handleSectionSelect = useCallback((section: SectionNode | null) => {
     setSelectedSection(section);

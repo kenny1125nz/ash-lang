@@ -9,6 +9,7 @@ export interface Tab {
   treeRoot: TreeNode | null;
   activeSelection: number[] | null;
   expandedPaths: Set<string>;
+  wsSocket: WebSocket | null;
 }
 
 export interface StoreState {
