@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MarkdownViewer } from "../components/MarkdownViewer";
 
 describe("MarkdownViewer", () => {
@@ -100,7 +100,9 @@ describe("MarkdownViewer", () => {
     const md = "## Diagram\n\n```mermaid\ngraph TD; A-->B;\n```";
     render(<MarkdownViewer content={md} />);
 
-    const svgs = document.querySelectorAll("svg");
-    expect(svgs.length).toBeGreaterThanOrEqual(1);
+    await waitFor(() => {
+      const svgs = document.querySelectorAll("svg");
+      expect(svgs.length).toBeGreaterThanOrEqual(1);
+    }, { timeout: 5000 });
   });
 });

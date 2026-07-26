@@ -318,3 +318,170 @@ body {
   opacity: 0.5;
   cursor: default;
 }
+
+/* Markdown viewer */
+
+.markdown-viewer {
+  padding: 16px 24px;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.markdown-section {
+  padding: 8px 0;
+}
+
+.markdown-section + .markdown-section::before {
+  content: "";
+  display: block;
+  height: 1px;
+  background: var(--border);
+  margin-bottom: 8px;
+}
+
+.markdown-section--selected {
+  background: rgba(0, 122, 204, 0.08);
+  margin: 0 -12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+}
+
+.markdown-heading-area {
+  cursor: pointer;
+  user-select: none;
+}
+
+.markdown-heading-area:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.markdown-heading {
+  margin: 0;
+  padding: 0;
+  color: var(--fg-primary);
+  font-weight: 600;
+}
+
+.markdown-section h1 {
+  font-size: 1.5em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+  margin-bottom: 12px;
+}
+
+.markdown-section h2 {
+  font-size: 1.3em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+}
+
+.markdown-section h3 {
+  font-size: 1.15em;
+  margin-bottom: 8px;
+}
+
+.markdown-section h4,
+.markdown-section h5,
+.markdown-section h6 {
+  font-size: 1em;
+  margin-bottom: 6px;
+}
+
+.markdown-body {
+  line-height: 1.5;
+}
+
+.markdown-body p {
+  margin-bottom: 8px;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+  margin: 4px 0 8px 24px;
+}
+
+.markdown-body li {
+  margin-bottom: 2px;
+}
+
+.markdown-body a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.markdown-body a:hover {
+  text-decoration: underline;
+}
+
+.markdown-body blockquote {
+  border-left: 3px solid var(--accent);
+  color: var(--fg-secondary);
+  padding: 4px 12px;
+  margin: 8px 0;
+}
+
+.markdown-body pre {
+  background: var(--bg-tertiary);
+  padding: 12px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.markdown-body code {
+  font-family: "Cascadia Code", "Fira Code", "JetBrains Mono", "Consolas", "Courier New", monospace;
+  font-size: 13px;
+}
+
+.markdown-body p > code,
+.markdown-body li > code {
+  background: var(--bg-tertiary);
+  padding: 1px 4px;
+}
+
+.markdown-body table {
+  border-collapse: collapse;
+  margin: 8px 0;
+  width: 100%;
+}
+
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.markdown-body th {
+  background: var(--bg-secondary);
+  font-weight: 600;
+}
+
+.markdown-body tr:nth-child(even) {
+  background: var(--bg-secondary);
+}
+
+.markdown-body img {
+  max-width: 100%;
+}
+
+.markdown-body hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
+}
+
+.markdown-children {
+  margin-left: 0;
+}
+
+/* Task list checkboxes */
+
+.markdown-body .task-list-item {
+  list-style: none;
+  margin-left: -24px;
+}
+
+.markdown-body .task-list-item input[type="checkbox"] {
+  margin-right: 6px;
+}

@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import taskLists from "markdown-it-task-lists";
 import hljs from "highlight.js";
 
 let mdInstance: MarkdownIt | null = null;
@@ -21,7 +22,7 @@ function getMd(): MarkdownIt {
         }
         return `<pre class="hljs"><code>${mdInstance!.utils.escapeHtml(str)}</code></pre>`;
       },
-    });
+    }).use(taskLists, { enabled: true, label: true, labelAfter: true });
   }
   return mdInstance;
 }
