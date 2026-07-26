@@ -19,10 +19,11 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::WebSocketStream;
 use tower_http::services::ServeDir;
 
+use crate::execution_state::{load_execution_store, save_execution_store, ExecutionState, ExecutionStore};
 use crate::project_watcher::ProjectWatcherManager;
 use crate::projects::{
-    build_tree, derive_project_id, read_file_content, save_project_to_file, scaffold_project,
-    validate_and_canonicalize, ProjectStore,
+    annotate_tree, build_tree, derive_project_id, read_file_content, save_project_to_file,
+    scaffold_project, validate_and_canonicalize, ProjectStore,
 };
 use crate::registry::ProcessRegistry;
 
@@ -32,6 +33,7 @@ pub struct AppState {
     pub pwa_path: String,
     pub project_watcher: Arc<ProjectWatcherManager>,
     pub process_registry: Arc<ProcessRegistry>,
+    pub execution_store: Arc<ExecutionStore>,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +91,11 @@ async fn get_project_tree(
         None => return err_json(StatusCode::NOT_FOUND, "project not found").into_response(),
     };
     match build_tree(&path) {
-        Ok(tree) => Json(tree).into_response(),
+        Ok(mut tree) => {
+            let store = load_execution_store(&path);
+            annotate_tree(&mut tree, "", &store);
+            Json(tree).into_response()
+        }
         Err(e) => err_json(StatusCode::NOT_FOUND, e).into_response(),
     }
 }
@@ -408,8 +414,8 @@ async fn run_handler(
         return err_json(StatusCode::BAD_REQUEST, "exactly one of task_path or container_path must be provided").into_response();
     }
 
-    let rel_path = payload.task_path.as_deref().or(payload.container_path.as_deref()).unwrap();
-    let rel_path_buf = PathBuf::from(rel_path);
+    let rel_path = payload.task_path.as_deref().or(payload.container_path.as_deref()).unwrap().to_string();
+    let rel_path_buf = PathBuf::from(&rel_path);
 
     if rel_path_buf.is_absolute() {
         return err_json(StatusCode::BAD_REQUEST, "path must be relative").into_response();
@@ -454,24 +460,87 @@ async fn run_handler(
         cmd.arg(&actors_path);
     }
 
+    // Capture stdout and stderr
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+
+    // Create and register execution state
+    let mut exec_state = ExecutionState::new(task_id.clone(), rel_path.to_string());
+    exec_state.status = "pending".into();
+    state.execution_store.set(exec_state);
+    save_execution_store(&project_canonical, &state.execution_store);
+
     // Register in process registry
     let registry = state.process_registry.clone();
     let reg_id = task_id.clone();
     let reg_path = abs_path_str.clone();
     let (_tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    registry.update(reg_id, "running".into(), reg_path, _tx);
+    registry.update(reg_id, "pending".into(), reg_path, _tx);
 
     let pid = task_id.clone();
+    let exec_store = state.execution_store.clone();
+    let proj_root = project_canonical.clone();
+    let started_at = chrono::Utc::now();
     tokio::spawn(async move {
+        // Update to running
+        {
+            let mut s = exec_store.get(&pid).unwrap_or_else(|| ExecutionState::new(pid.clone(), rel_path.to_string()));
+            s.status = "running".into();
+            s.started_at = Some(started_at);
+            exec_store.set(s);
+            save_execution_store(&proj_root, &exec_store);
+        }
+
         let result = cmd.spawn();
         match result {
             Ok(mut child) => {
-                if let Err(e) = child.wait().await {
-                    log::error!("ash process error for {}: {}", pid, e);
-                }
+                let stdout = child.stdout.take();
+                let stderr = child.stderr.take();
+
+                let stdout_content = if let Some(mut out) = stdout {
+                    let mut buf = String::new();
+                    use tokio::io::AsyncReadExt;
+                    out.read_to_string(&mut buf).await.unwrap_or(0);
+                    Some(buf)
+                } else {
+                    None
+                };
+
+                let stderr_content = if let Some(mut err) = stderr {
+                    let mut buf = String::new();
+                    use tokio::io::AsyncReadExt;
+                    err.read_to_string(&mut buf).await.unwrap_or(0);
+                    Some(buf)
+                } else {
+                    None
+                };
+
+                let exit_code = child.wait().await.ok().map(|s| s.code().unwrap_or(-1));
+
+                let finished_at = chrono::Utc::now();
+                let status = match exit_code {
+                    Some(0) => "passed",
+                    _ => "failed",
+                };
+
+                let mut s = exec_store.get(&pid).unwrap_or_else(|| ExecutionState::new(pid.clone(), rel_path.to_string()));
+                s.status = status.into();
+                s.finished_at = Some(finished_at);
+                s.exit_code = exit_code;
+                s.stdout = stdout_content;
+                s.stderr = stderr_content;
+                exec_store.set(s);
+                save_execution_store(&proj_root, &exec_store);
             }
             Err(e) => {
                 log::error!("failed to spawn ash for {}: {}", pid, e);
+                let finished_at = chrono::Utc::now();
+                let mut s = exec_store.get(&pid).unwrap_or_else(|| ExecutionState::new(pid.clone(), rel_path.to_string()));
+                s.status = "failed".into();
+                s.finished_at = Some(finished_at);
+                s.stderr = Some(format!("spawn error: {}", e));
+                exec_store.set(s);
+                save_execution_store(&proj_root, &exec_store);
             }
         }
     });
@@ -770,6 +839,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = InstructPayload {
@@ -800,6 +870,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = InstructPayload {
@@ -831,6 +902,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = InstructPayload {
@@ -862,6 +934,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = InstructPayload {
@@ -893,6 +966,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = InstructPayload {
@@ -924,6 +998,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = OpenProjectPayload { path: ".ash/goal/f.md".into() };
@@ -950,6 +1025,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = OpenProjectPayload { path: "../outside.md".into() };
@@ -976,6 +1052,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = RunPayload {
@@ -1009,6 +1086,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = RunPayload {
@@ -1042,6 +1120,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = RunPayload {
@@ -1076,6 +1155,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: reg,
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = RunPayload {
@@ -1110,6 +1190,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: reg,
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = RunPayload {
@@ -1144,6 +1225,7 @@ mod tests {
             pwa_path: "./pwa".into(),
             project_watcher: watcher,
             process_registry: reg.clone(),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
 
         let payload = RunPayload {
@@ -1160,6 +1242,34 @@ mod tests {
         let count_after = reg.len();
 
         assert_eq!(count_after, count_before + 1, "process should be registered in ProcessRegistry");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_empty_project_shows_no_status() {
+        let tmp = std::env::temp_dir().join("ashd-test-empty-status");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("action-plan")).unwrap();
+        std::fs::write(tmp.join(".ash").join("action-plan").join("01-file.md"), "x").unwrap();
+
+        // Build tree and annotate with empty store
+        let mut tree = crate::projects::build_tree(&tmp).expect("tree should build");
+        let store = crate::execution_state::ExecutionStore::new();
+        crate::projects::annotate_tree(&mut tree, "", &store);
+
+        // Walk the tree and check action-plan leaves have no status
+        fn check(tree: &crate::projects::TreeNode, container: &str) {
+            if tree.children.is_some() {
+                let name = tree.name.clone();
+                for child in tree.children.as_ref().unwrap() {
+                    check(child, &name);
+                }
+            } else if container == "Action-plan" {
+                assert!(tree.status.is_none(), "action plan leaf should have no status on clean project");
+            }
+        }
+        check(&tree, "");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

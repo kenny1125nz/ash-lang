@@ -2,7 +2,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::execution_state::{load_execution_store, LastRun};
 
 pub const CANONICAL_CONTAINERS: &[&str] = &[
     "goal",
@@ -27,6 +30,10 @@ pub struct TreeNode {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<TreeNode>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_run: Option<LastRun>,
 }
 
 impl TreeNode {
@@ -34,6 +41,8 @@ impl TreeNode {
         TreeNode {
             name: name.to_string(),
             children: Some(children),
+            status: None,
+            last_run: None,
         }
     }
 
@@ -41,6 +50,8 @@ impl TreeNode {
         TreeNode {
             name: name.to_string(),
             children: None,
+            status: None,
+            last_run: None,
         }
     }
 }
@@ -147,7 +158,35 @@ pub fn scaffold_project(project_root: &Path) -> Result<(), String> {
         std::fs::write(&config_path, "# ash-studio configuration\n")
             .map_err(|e| format!("failed to write config: {}", e))?;
     }
+    // Create .gitignore to ignore runtime artifacts
+    let gitignore_path = ash_path.join(".gitignore");
+    if !gitignore_path.exists() {
+        let _ = std::fs::write(&gitignore_path, "execution_state.json\n");
+    }
     Ok(())
+}
+
+pub fn annotate_tree(
+    node: &mut TreeNode,
+    container_name: &str,
+    store: &crate::execution_state::ExecutionStore,
+) {
+    if let Some(ref mut children) = node.children {
+        for child in children.iter_mut() {
+            let next_container = if child.children.is_some() {
+                child.name.clone()
+            } else {
+                container_name.to_string()
+            };
+            annotate_tree(child, &next_container, store);
+        }
+    } else if container_name == "Action-plan" || container_name == "action-plan" {
+        let rel_path = format!(".ash/action-plan/{}", node.name);
+        if let Some((status, last_run)) = store.status_for_path(&rel_path) {
+            node.status = Some(status);
+            node.last_run = last_run;
+        }
+    }
 }
 
 pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
@@ -173,6 +212,8 @@ pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
     Ok(TreeNode {
         name: root_name,
         children: Some(containers),
+        status: None,
+        last_run: None,
     })
 }
 

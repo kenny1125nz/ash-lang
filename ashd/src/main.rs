@@ -1,6 +1,7 @@
 mod channel;
 mod config;
 mod connection;
+mod execution_state;
 mod project_watcher;
 mod projects;
 mod registry;
@@ -92,6 +93,7 @@ async fn main() -> anyhow::Result<()> {
             pwa_path: http_cfg.pwa_path.clone(),
             project_watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
         };
         let handle = tokio::spawn(async move {
             if let Err(e) = crate::server::start_http_server(&http_listen, app_state).await {
