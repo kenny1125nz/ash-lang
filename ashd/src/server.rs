@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::{
@@ -41,6 +42,19 @@ struct FileQuery {
     path: String,
 }
 
+#[derive(Deserialize)]
+struct InstructPayload {
+    file_path: String,
+    line_range: Option<LineRange>,
+    instruction: String,
+}
+
+#[derive(Deserialize)]
+struct LineRange {
+    start: i32,
+    end: i32,
+}
+
 fn err_json(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
     (code, Json(json!({ "error": msg.into() })))
 }
@@ -53,6 +67,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/projects/{id}/", get(get_project_tree))
         .route("/projects/{id}/file", get(get_file_content))
         .route("/projects/{id}/ws", get(ws_handler))
+        .route("/projects/{id}/instruct", post(instruct_handler))
         .route("/projects", post(open_project))
         .fallback_service(pwa_service)
         .with_state(state)
@@ -229,6 +244,75 @@ async fn open_project(
     Json(json!({ "id": id, "tree": tree })).into_response()
 }
 
+async fn instruct_handler(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(payload): Json<InstructPayload>,
+) -> impl IntoResponse {
+    let project_root = match state.projects.get(&id) {
+        Some(p) => p,
+        None => return err_json(StatusCode::NOT_FOUND, "project not found").into_response(),
+    };
+
+    let file_path = PathBuf::from(&payload.file_path);
+    if file_path.is_absolute() {
+        return err_json(StatusCode::BAD_REQUEST, "filePath must be relative").into_response();
+    }
+
+    let full_path = project_root.join(&file_path);
+    let canonical = match full_path.canonicalize() {
+        Ok(p) => p,
+        Err(_) => return err_json(StatusCode::BAD_REQUEST, "file not found").into_response(),
+    };
+
+    let project_canonical = match project_root.canonicalize() {
+        Ok(p) => p,
+        Err(_) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, "project root inaccessible").into_response(),
+    };
+
+    if !canonical.starts_with(&project_canonical) {
+        return err_json(StatusCode::BAD_REQUEST, "filePath resolves outside project directory").into_response();
+    }
+
+    if !canonical.is_file() {
+        return err_json(StatusCode::BAD_REQUEST, "file not found").into_response();
+    }
+
+    if let Some(ref lr) = payload.line_range {
+        if lr.start > lr.end {
+            return err_json(StatusCode::BAD_REQUEST, "lineRange.start must be <= lineRange.end").into_response();
+        }
+    }
+
+    let instruction = payload.instruction;
+    let abs_path_str = canonical.to_string_lossy().to_string();
+    let project_dir_str = project_canonical.to_string_lossy().to_string();
+
+    tokio::spawn(async move {
+        let result = tokio::process::Command::new("opencode")
+            .arg("run")
+            .arg(&instruction)
+            .arg("--file")
+            .arg(&abs_path_str)
+            .arg("--dir")
+            .arg(&project_dir_str)
+            .spawn();
+
+        match result {
+            Ok(mut child) => {
+                if let Err(e) = child.wait().await {
+                    log::error!("opencode process error: {}", e);
+                }
+            }
+            Err(e) => {
+                log::error!("failed to spawn opencode: {}", e);
+            }
+        }
+    });
+
+    Json(json!({})).into_response()
+}
+
 pub async fn start_http_server(listen: &str, state: AppState) -> anyhow::Result<()> {
     let router = build_router(state);
     let listener = tokio::net::TcpListener::bind(listen).await?;
@@ -242,6 +326,7 @@ mod tests {
     use crate::project_watcher::ProjectWatcherManager;
     use crate::projects::{self, ProjectStore};
     use std::sync::Arc;
+    use super::*;
 
     fn setup(tmp: &std::path::Path) {
         std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
@@ -499,6 +584,126 @@ mod tests {
         }
 
         watcher.unsubscribe(&project_id);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_instruct_valid_dispatch_spawns_opencode() {
+        let tmp = std::env::temp_dir().join("ashd-test-instruct-valid");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        let file_path = tmp.join(".ash").join("goal").join("test.md");
+        std::fs::write(&file_path, "content").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+        };
+
+        let payload = InstructPayload {
+            file_path: ".ash/goal/test.md".into(),
+            line_range: Some(LineRange { start: 1, end: 5 }),
+            instruction: "fix typo".into(),
+        };
+
+        let resp = instruct_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 200);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_instruct_outside_project_rejected() {
+        let tmp = std::env::temp_dir().join("ashd-test-instruct-outside");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+        };
+
+        let payload = InstructPayload {
+            file_path: "../outside.md".into(),
+            line_range: Some(LineRange { start: 1, end: 5 }),
+            instruction: "fix".into(),
+        };
+
+        let resp = instruct_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 400);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_instruct_file_not_found_rejected() {
+        let tmp = std::env::temp_dir().join("ashd-test-instruct-notfound");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("real.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+        };
+
+        let payload = InstructPayload {
+            file_path: ".ash/goal/nonexistent.md".into(),
+            line_range: Some(LineRange { start: 1, end: 5 }),
+            instruction: "fix".into(),
+        };
+
+        let resp = instruct_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 400);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_instruct_range_invalid_rejected() {
+        let tmp = std::env::temp_dir().join("ashd-test-instruct-range");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("f.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+        };
+
+        let payload = InstructPayload {
+            file_path: ".ash/goal/f.md".into(),
+            line_range: Some(LineRange { start: 5, end: 2 }),
+            instruction: "fix".into(),
+        };
+
+        let resp = instruct_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 400);
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
