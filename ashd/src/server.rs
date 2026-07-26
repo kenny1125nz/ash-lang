@@ -12,7 +12,7 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use hyper_util::rt::TokioIo;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use tokio::sync::broadcast;
 use tokio_tungstenite::tungstenite::protocol::Role;
@@ -45,14 +45,8 @@ struct FileQuery {
 #[derive(Deserialize)]
 struct InstructPayload {
     file_path: String,
-    line_range: Option<LineRange>,
+    line_range: Option<Value>,
     instruction: String,
-}
-
-#[derive(Deserialize)]
-struct LineRange {
-    start: i32,
-    end: i32,
 }
 
 fn err_json(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
@@ -278,9 +272,17 @@ async fn instruct_handler(
         return err_json(StatusCode::BAD_REQUEST, "file not found").into_response();
     }
 
+    // Validate line_range if present
     if let Some(ref lr) = payload.line_range {
-        if lr.start > lr.end {
-            return err_json(StatusCode::BAD_REQUEST, "lineRange.start must be <= lineRange.end").into_response();
+        match parse_line_range(lr) {
+            Ok((start, end)) => {
+                if start > end {
+                    return err_json(StatusCode::BAD_REQUEST, "lineRange.start must be <= lineRange.end").into_response();
+                }
+            }
+            Err(e) => {
+                return err_json(StatusCode::BAD_REQUEST, &e).into_response();
+            }
         }
     }
 
@@ -310,7 +312,18 @@ async fn instruct_handler(
         }
     });
 
-    Json(json!({})).into_response()
+    Json(json!({ "ok": true })).into_response()
+}
+
+fn parse_line_range(val: &serde_json::Value) -> Result<(i64, i64), String> {
+    let obj = val.as_object().ok_or_else(|| "lineRange must be an object".to_string())?;
+    let start = obj.get("start")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| "lineRange.start must be a number".to_string())?;
+    let end = obj.get("end")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| "lineRange.end must be a number".to_string())?;
+    Ok((start, end))
 }
 
 pub async fn start_http_server(listen: &str, state: AppState) -> anyhow::Result<()> {
@@ -607,7 +620,7 @@ mod tests {
 
         let payload = InstructPayload {
             file_path: ".ash/goal/test.md".into(),
-            line_range: Some(LineRange { start: 1, end: 5 }),
+            line_range: Some(json!({ "start": 1, "end": 5 })),
             instruction: "fix typo".into(),
         };
 
@@ -636,7 +649,7 @@ mod tests {
 
         let payload = InstructPayload {
             file_path: "../outside.md".into(),
-            line_range: Some(LineRange { start: 1, end: 5 }),
+            line_range: Some(json!({ "start": 1, "end": 5 })),
             instruction: "fix".into(),
         };
 
@@ -666,7 +679,7 @@ mod tests {
 
         let payload = InstructPayload {
             file_path: ".ash/goal/nonexistent.md".into(),
-            line_range: Some(LineRange { start: 1, end: 5 }),
+            line_range: Some(json!({ "start": 1, "end": 5 })),
             instruction: "fix".into(),
         };
 
@@ -696,7 +709,37 @@ mod tests {
 
         let payload = InstructPayload {
             file_path: ".ash/goal/f.md".into(),
-            line_range: Some(LineRange { start: 5, end: 2 }),
+            line_range: Some(json!({ "start": 5, "end": 2 })),
+            instruction: "fix".into(),
+        };
+
+        let resp = instruct_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 400);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_instruct_range_non_numeric_rejected() {
+        let tmp = std::env::temp_dir().join("ashd-test-instruct-nonnumeric");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("f.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+        };
+
+        let payload = InstructPayload {
+            file_path: ".ash/goal/f.md".into(),
+            line_range: Some(json!({ "start": "abc", "end": 10 })),
             instruction: "fix".into(),
         };
 
