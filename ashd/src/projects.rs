@@ -202,10 +202,13 @@ pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
     for (dir_name, display_name) in CANONICAL_CONTAINERS.iter().zip(CONTAINER_DISPLAY_NAMES.iter())
     {
         let container_path = ash_path.join(dir_name);
-        let children = if container_path.is_dir() {
-            list_md_files(&container_path)?
+        if !container_path.is_dir() {
+            continue; // Skip absent containers
+        }
+        let children = if *dir_name == "actors" {
+            list_actor_tree(&container_path)?
         } else {
-            Vec::new()
+            list_md_files(&container_path)?
         };
         containers.push(TreeNode::container(display_name, children));
     }
@@ -230,6 +233,27 @@ fn list_md_files(dir: &Path) -> Result<Vec<TreeNode>, String> {
         .iter()
         .map(|entry| TreeNode::file(&entry.file_name().to_string_lossy()))
         .collect())
+}
+
+fn list_actor_tree(dir: &Path) -> Result<Vec<TreeNode>, String> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| format!("failed to read directory {:?}: {}", dir, e))?
+        .filter_map(|entry| entry.ok())
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+
+    let mut nodes = Vec::new();
+    for entry in entries {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            let children = list_actor_tree(&path)?;
+            nodes.push(TreeNode::container(&name, children));
+        } else if path.extension().map(|ext| ext == "md").unwrap_or(false) {
+            nodes.push(TreeNode::file(&name));
+        }
+    }
+    Ok(nodes)
 }
 
 pub fn read_file_content(project_root: &Path, rel_path: &str) -> Result<String, String> {
@@ -317,7 +341,9 @@ mod tests {
         let tmp = std::env::temp_dir().join("ashd-test-tree-empty");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
-        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        for dir in &["goal", "design", "master-plan", "action-plan", "quality", "actors"] {
+            std::fs::create_dir_all(tmp.join(".ash").join(dir)).unwrap();
+        }
 
         let tree = build_tree(&tmp).expect("tree should be built");
         let containers = tree.children.as_ref().expect("root should have children");
@@ -624,6 +650,58 @@ mod tests {
             assert!(file_node.get("children").is_none(), "file node should not have children");
             assert!(file_node["name"].as_str().unwrap().ends_with(".md"));
         }
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_actor_hierarchy_with_nested_sets() {
+        let tmp = std::env::temp_dir().join("ashd-test-actors");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ash = tmp.join(".ash");
+        std::fs::create_dir_all(ash.join("goal")).unwrap();
+
+        // Create actor hierarchy: brainstorming/01-assess.md, planner/master_planning/01-validate.md
+        std::fs::create_dir_all(ash.join("actors").join("brainstorming")).unwrap();
+        std::fs::write(ash.join("actors").join("brainstorming").join("01-assess.md"), "x").unwrap();
+        std::fs::write(ash.join("actors").join("brainstorming").join("02-expand.md"), "x").unwrap();
+        std::fs::create_dir_all(ash.join("actors").join("planner").join("master_planning")).unwrap();
+        std::fs::write(ash.join("actors").join("planner").join("master_planning").join("01-validate.md"), "x").unwrap();
+        std::fs::write(ash.join("actors").join("planner").join("master_planning").join("02-optimize.md"), "x").unwrap();
+        std::fs::create_dir_all(ash.join("actors").join("implementation")).unwrap();
+        std::fs::write(ash.join("actors").join("implementation").join("01-review.md"), "x").unwrap();
+
+        let tree = build_tree(&tmp).expect("tree should build");
+        let actors = tree.children.as_ref().unwrap().iter().find(|c| c.name == "Actors").expect("should have Actors container");
+        assert!(actors.children.is_some(), "Actors should have children");
+
+        let brainstorming = actors.children.as_ref().unwrap().iter().find(|c| c.name == "brainstorming").expect("should have brainstorming set");
+        assert!(brainstorming.children.is_some());
+        assert!(brainstorming.children.as_ref().unwrap().iter().any(|f| f.name == "01-assess.md"));
+
+        let planner = actors.children.as_ref().unwrap().iter().find(|c| c.name == "planner").expect("should have planner set");
+        let master_planning = planner.children.as_ref().unwrap().iter().find(|c| c.name == "master_planning").expect("should have master_planning");
+        assert!(master_planning.children.as_ref().unwrap().iter().any(|f| f.name == "01-validate.md"));
+        assert!(master_planning.children.as_ref().unwrap().iter().any(|f| f.name == "02-optimize.md"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_no_actors_node_when_dir_absent() {
+        let tmp = std::env::temp_dir().join("ashd-test-no-actors");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ash = tmp.join(".ash");
+        std::fs::create_dir_all(ash.join("goal")).unwrap();
+        // Do NOT create an actors/ directory
+
+        let tree = build_tree(&tmp).expect("tree should build");
+        let actors = tree.children.as_ref().unwrap().iter().find(|c| c.name == "Actors");
+        assert!(actors.is_none(), "Actors should not appear when directory is absent");
+        // Other containers still present
+        assert!(tree.children.as_ref().unwrap().iter().any(|c| c.name == "Goal"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
