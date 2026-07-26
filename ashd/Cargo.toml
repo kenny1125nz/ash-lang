@@ -26,3 +26,5 @@ hyper-util = { version = "0.1", features = ["full"] }
 tower = "0.4"
 tower-http = { version = "0.5", features = ["fs", "cors"] }
 hex = "0.4"
+sha1 = "0.10"
+base64 = "0.22"

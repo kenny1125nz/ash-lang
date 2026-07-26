@@ -82,6 +82,10 @@ impl ProjectWatcherManager {
             }
         }
     }
+
+    pub fn is_watching(self: &Arc<Self>, project_id: &str) -> bool {
+        self.inner.lock().unwrap().contains_key(project_id)
+    }
 }
 
 fn handle_event(
@@ -211,7 +215,7 @@ fn handle_event(
 
 fn send_create(path: &Path, project_root: &Path, tx: &broadcast::Sender<String>) {
     if let Some(rel) = make_relative(path, project_root) {
-        let is_dir = path.is_dir() || path.extension().is_none();
+        let is_dir = path.is_dir() || path.metadata().map(|m| m.is_dir()).unwrap_or(false);
         let node = if is_dir {
             json!({ "name": path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), "children": [] })
         } else {

@@ -7,11 +7,14 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use serde_json::json;
+use sha1::{Digest, Sha1};
 use tokio::sync::broadcast;
+use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::WebSocketStream;
 use tower_http::services::ServeDir;
 
@@ -104,19 +107,21 @@ async fn ws_handler(
         }
     };
 
+    let ws_key = req
+        .headers()
+        .get("sec-websocket-key")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+
     let upgrade = req.extensions().get::<hyper::upgrade::OnUpgrade>().cloned();
-    let has_upgrade_headers = req.headers().get("upgrade").is_some();
 
-    if !has_upgrade_headers || upgrade.is_none() {
-        // Just acknowledge the route works
-        return (StatusCode::OK, "ws route ok").into_response();
-    }
-
-    match upgrade {
-        Some(on_upgrade) => {
+    match (upgrade, ws_key) {
+        (Some(on_upgrade), Some(key)) => {
+            let accept = compute_ws_accept(&key);
             let pid = id.clone();
             let p_path = project_path.clone();
             let watcher = state.project_watcher.clone();
+
             tokio::spawn(async move {
                 match on_upgrade.await {
                     Ok(upgraded) => {
@@ -133,13 +138,23 @@ async fn ws_handler(
                 .status(101)
                 .header("Upgrade", "websocket")
                 .header("Connection", "Upgrade")
+                .header("Sec-WebSocket-Accept", &accept)
                 .body(axum::body::Body::empty())
                 .unwrap()
         }
-        None => {
-            err_json(StatusCode::BAD_REQUEST, "no upgrade future").into_response()
+        _ => {
+            err_json(StatusCode::BAD_REQUEST, "not a websocket upgrade request").into_response()
         }
     }
+}
+
+fn compute_ws_accept(key: &str) -> String {
+    const WS_GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-5AB5DC11B735";
+    let mut sha1 = Sha1::new();
+    sha1.update(key.as_bytes());
+    sha1.update(WS_GUID);
+    let result = sha1.finalize();
+    base64::engine::general_purpose::STANDARD.encode(result)
 }
 
 async fn handle_ws_stream(
@@ -149,14 +164,7 @@ async fn handle_ws_stream(
     watcher: Arc<ProjectWatcherManager>,
 ) {
     let ws_stream: WebSocketStream<TokioIo<hyper::upgrade::Upgraded>> =
-        match tokio_tungstenite::accept_async(upgraded).await
-    {
-        Ok(ws) => ws,
-        Err(e) => {
-            log::error!("ws accept failed: {}", e);
-            return;
-        }
-    };
+        WebSocketStream::from_raw_socket(upgraded, Role::Server, None).await;
 
     let mut rx = watcher.subscribe(project_path, &project_id);
     let (mut ws_sender, mut ws_receiver) = ws_stream.split();
@@ -363,6 +371,133 @@ mod tests {
         assert!(result.is_err(), "no message should arrive for files outside the project");
 
         let _ = std::fs::remove_dir_all(&outside_dir);
+        watcher.unsubscribe(&project_id);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_broadcast_to_multiple_subscribers() {
+        let tmp = std::env::temp_dir().join("ashd-ws-test-broadcast");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        setup(&tmp);
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+
+        let mut rx1 = watcher.subscribe(tmp.clone(), &project_id);
+        let mut rx2 = watcher.subscribe(tmp.clone(), &project_id);
+
+        std::fs::write(tmp.join(".ash").join("goal").join("f.md"), "broadcast").unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        for (i, rx) in [&mut rx1, &mut rx2].iter_mut().enumerate() {
+            let result = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv()).await;
+            assert!(result.is_ok(), "subscriber {} should receive a message", i);
+        }
+
+        watcher.unsubscribe(&project_id);
+        watcher.unsubscribe(&project_id);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_disconnect_cleanup_stops_watcher() {
+        let tmp = std::env::temp_dir().join("ashd-ws-test-disconnect");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+
+        let rx = watcher.subscribe(tmp.clone(), &project_id);
+        assert!(watcher.is_watching(&project_id), "watcher should exist after subscribe");
+
+        // Disconnect
+        drop(rx);
+        watcher.unsubscribe(&project_id);
+
+        // After disconnect, watcher should be stopped
+        assert!(!watcher.is_watching(&project_id), "watcher should be removed after last disconnect");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_rename_file_sends_rename_patch() {
+        let tmp = std::env::temp_dir().join("ashd-ws-test-rename");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("old.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+
+        let mut rx = watcher.subscribe(tmp.clone(), &project_id);
+        std::fs::rename(
+            tmp.join(".ash").join("goal").join("old.md"),
+            tmp.join(".ash").join("goal").join("new.md"),
+        )
+        .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        let mut found_rename = false;
+        loop {
+            let result = tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await;
+            match result {
+                Ok(Ok(msg)) => {
+                    let parsed: serde_json::Value = serde_json::from_str(&msg).unwrap();
+                    if parsed["op"] == "tree" && parsed["action"] == "rename" {
+                        found_rename = true;
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        }
+        // On platforms without rename detection, rename may appear as create+delete.
+        // This test verifies the handler accepts the rename event when available.
+        assert!(found_rename, "rename event should be detected on Linux with inotify");
+
+        watcher.unsubscribe(&project_id);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_create_directory_sends_tree_patch() {
+        let tmp = std::env::temp_dir().join("ashd-ws-test-mkdir");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        setup(&tmp);
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+
+        let mut rx = watcher.subscribe(tmp.clone(), &project_id);
+        std::fs::create_dir(tmp.join(".ash").join("design")).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        let result = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv()).await;
+        assert!(result.is_ok(), "timeout waiting for directory create message");
+        match result.unwrap() {
+            Ok(msg) => {
+                let parsed: serde_json::Value = serde_json::from_str(&msg).unwrap();
+                assert_eq!(parsed["op"], "tree");
+                assert_eq!(parsed["action"], "create");
+                assert_eq!(parsed["path"], ".ash/design");
+                assert!(parsed["node"]["children"].is_array(), "directory node should have children array");
+            }
+            Err(e) => panic!("recv error: {:?}", e),
+        }
+
         watcher.unsubscribe(&project_id);
         let _ = std::fs::remove_dir_all(&tmp);
     }
