@@ -1131,3 +1131,54 @@ body {
   margin: 8px 0;
   color: var(--fg-secondary);
 }
+
+.actor-row--temp {
+  opacity: 0.7;
+  font-style: italic;
+}
+
+.actor-unsaved {
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: normal;
+}
+
+.actor-warning {
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  background: rgba(255, 200, 50, 0.12);
+  color: #d4a72c;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.actor-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 0;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.actor-form-input {
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  color: var(--fg-primary);
+  padding: 4px 8px;
+  font-size: 12px;
+  font-family: inherit;
+  border-radius: 3px;
+  min-width: 120px;
+  flex: 1;
+}
+
+.actor-form .btn {
+  align-self: flex-end;
+}
+
+.back-to-actors {
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}

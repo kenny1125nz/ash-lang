@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { TreeNode } from "../types";
 import { SectionNode } from "../markdown/parser";
 import { store } from "../store/store";
@@ -49,6 +49,27 @@ function walkToNode(root: TreeNode, path: number[]): TreeNode | null {
     node = node.children[idx];
   }
   return node;
+}
+
+function findActorsContainerPath(root: TreeNode): number[] | null {
+  function walk(node: TreeNode, path: number[]): number[] | null {
+    if (node.name === "Actors" && node.children) return path;
+    if (!node.children) return null;
+    for (let i = 0; i < node.children.length; i++) {
+      const result = walk(node.children[i], [...path, i]);
+      if (result) return result;
+    }
+    return null;
+  }
+  return walk(root, []);
+}
+
+function isUnderPath(selectionPath: number[], containerPath: number[]): boolean {
+  if (selectionPath.length <= containerPath.length) return false;
+  for (let i = 0; i < containerPath.length; i++) {
+    if (selectionPath[i] !== containerPath[i]) return false;
+  }
+  return true;
 }
 
 function getFetchPaths(root: TreeNode, selection: number[]): string[] {
@@ -119,6 +140,9 @@ export function MainContent({
   const selectedNode = treeRoot && selectionPath.length > 0
     ? walkToNode(treeRoot, selectionPath)
     : null;
+
+  const actorsContainerPath = useMemo(() => treeRoot ? findActorsContainerPath(treeRoot) : null, [treeRoot]);
+  const isActorFile = actorsContainerPath && isUnderPath(selectionPath, actorsContainerPath);
 
   const loadContent = useCallback(
     async (paths: string[]) => {
@@ -333,6 +357,11 @@ export function MainContent({
 
   return (
     <div className="main-content main-content--viewer" ref={contentRef}>
+      {isActorFile && actorsContainerPath && (
+        <button className="btn btn--small back-to-actors" onClick={() => store.setActiveSelection(projectId, actorsContainerPath)}>
+          ← Back to actors
+        </button>
+      )}
       {bannerEl}
       <MarkdownErrorBoundary rawContent={contentState.text}>
         <MarkdownViewer

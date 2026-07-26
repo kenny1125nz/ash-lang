@@ -123,7 +123,7 @@ describe("ActorManagementPanel", () => {
     );
   });
 
-  it("selecting an actor row transitions to markdown view", () => {
+  it("clicking an actor row navigates directly to markdown view", () => {
     render(
       <ActorManagementPanel
         actorsNode={fixture}
@@ -135,17 +135,52 @@ describe("ActorManagementPanel", () => {
       />
     );
 
+    fireEvent.click(screen.getByText("assess"));
+    expect(onSelect).toHaveBeenCalledWith([0, 0]);
+
     fireEvent.click(screen.getByText("validate"));
-
-    expect(screen.getByText("← Back to actor list")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText("Open in viewer"));
     expect(onSelect).toHaveBeenCalledWith([1, 0, 0]);
 
-    fireEvent.click(screen.getByText("← Back to actor list"));
-    expect(screen.getByText("assess")).toBeInTheDocument();
-    expect(screen.getByText("expand")).toBeInTheDocument();
-    expect(screen.getByText("validate")).toBeInTheDocument();
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows inline warning when assignment data is null", () => {
+    render(
+      <ActorManagementPanel
+        actorsNode={fixture}
+        onSelectActor={onSelect}
+        onBack={onBack}
+        assignmentData={null}
+        onAssignmentChange={onAssignChange}
+        projectPath="test-proj"
+      />
+    );
+
+    expect(screen.getByText(/Assignments not loaded/)).toBeInTheDocument();
+  });
+
+  it("adds temp row via form and removes it", () => {
+    render(
+      <ActorManagementPanel
+        actorsNode={fixture}
+        onSelectActor={onSelect}
+        onBack={onBack}
+        assignmentData={null}
+        onAssignmentChange={onAssignChange}
+        projectPath="test-proj"
+      />
+    );
+
+    fireEvent.click(screen.getByText("Add actor"));
+
+    fireEvent.change(screen.getByPlaceholderText("Actor name"), { target: { value: "test-actor" } });
+    fireEvent.click(screen.getByText("Create"));
+
+    expect(screen.getByText("test-actor")).toBeInTheDocument();
+    expect(screen.getByText("(unsaved)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("✕"));
+    expect(screen.queryByText("test-actor")).not.toBeInTheDocument();
   });
 });
 
