@@ -13,7 +13,7 @@ use tower_http::services::ServeDir;
 use tower_http::cors::CorsLayer;
 
 use crate::projects::{
-    build_tree, generate_project_id, read_file_content, scaffold_project,
+    build_tree, derive_project_id, read_file_content, save_project_to_file, scaffold_project,
     validate_and_canonicalize, ProjectStore,
 };
 
@@ -33,29 +33,8 @@ struct FileQuery {
     path: String,
 }
 
-fn ok_json(data: impl serde::Serialize) -> impl IntoResponse {
-    Json(json!({ "ok": true, "data": data }))
-}
-
-fn err_json(msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
-    (
-        StatusCode::BAD_REQUEST,
-        Json(json!({ "ok": false, "error": msg.into() })),
-    )
-}
-
-fn not_found_json(msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({ "ok": false, "error": msg.into() })),
-    )
-}
-
-fn internal_err_json(msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({ "ok": false, "error": msg.into() })),
-    )
+fn err_json(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
+    (code, Json(json!({ "error": msg.into() })))
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -79,11 +58,11 @@ async fn get_project_tree(
 ) -> impl IntoResponse {
     let path = match state.projects.get(&id) {
         Some(p) => p,
-        None => return not_found_json("project not found").into_response(),
+        None => return err_json(StatusCode::NOT_FOUND, "project not found").into_response(),
     };
     match build_tree(&path) {
-        Ok(tree) => ok_json(tree).into_response(),
-        Err(e) => not_found_json(e).into_response(),
+        Ok(tree) => Json(tree).into_response(),
+        Err(e) => err_json(StatusCode::NOT_FOUND, e).into_response(),
     }
 }
 
@@ -94,15 +73,17 @@ async fn get_file_content(
 ) -> impl IntoResponse {
     let path = match state.projects.get(&id) {
         Some(p) => p,
-        None => return not_found_json("project not found").into_response(),
+        None => return err_json(StatusCode::NOT_FOUND, "project not found").into_response(),
     };
     match read_file_content(&path, &query.path) {
-        Ok(content) => ok_json(content).into_response(),
+        Ok(content) => (StatusCode::OK, content).into_response(),
         Err(e) => {
-            if e.contains("escapes") || e.contains("must be relative") || e.contains("absolute") {
-                err_json(e).into_response()
+            if e.contains("path traversal rejected") || e.contains("must be relative") {
+                err_json(StatusCode::BAD_REQUEST, e).into_response()
+            } else if e.contains("failed to read file") {
+                err_json(StatusCode::INTERNAL_SERVER_ERROR, e).into_response()
             } else {
-                not_found_json(e).into_response()
+                err_json(StatusCode::NOT_FOUND, e).into_response()
             }
         }
     }
@@ -114,18 +95,21 @@ async fn open_project(
 ) -> impl IntoResponse {
     let path = match validate_and_canonicalize(&payload.path) {
         Ok(p) => p,
-        Err(e) => return err_json(e).into_response(),
+        Err(e) => return err_json(StatusCode::BAD_REQUEST, e).into_response(),
     };
     if let Err(e) = scaffold_project(&path) {
-        return internal_err_json(e).into_response();
+        return err_json(StatusCode::INTERNAL_SERVER_ERROR, e).into_response();
     }
     let tree = match build_tree(&path) {
         Ok(t) => t,
-        Err(e) => return internal_err_json(e).into_response(),
+        Err(e) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     };
-    let id = generate_project_id();
-    state.projects.add(id.clone(), path);
-    ok_json(json!({ "id": id, "tree": tree })).into_response()
+    let id = derive_project_id(&path);
+    state.projects.add(id.clone(), path.clone());
+    if let Err(e) = save_project_to_file(&id, &path) {
+        log::error!("failed to persist project: {}", e);
+    }
+    Json(json!({ "id": id, "tree": tree })).into_response()
 }
 
 pub async fn start_http_server(listen: &str, state: AppState) -> anyhow::Result<()> {

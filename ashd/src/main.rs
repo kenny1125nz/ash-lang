@@ -20,6 +20,7 @@ use tokio::sync::mpsc;
 use crate::channel::WorkflowEvent;
 use crate::config::{AshdConfig, ConcurrencyMode};
 use crate::connection::ConnectionMap;
+use crate::projects::load_persisted_projects;
 use crate::projects::ProjectStore;
 use crate::registry::ProcessRegistry;
 use crate::relay::RelayPipeline;
@@ -68,8 +69,22 @@ async fn main() -> anyhow::Result<()> {
     // Start HTTP server (if configured)
     let http_handle = if let Some(ref http_cfg) = config.daemon.http {
         let http_listen = http_cfg.listen.clone();
+
+        // Load persisted projects
+        let project_store = Arc::new(ProjectStore::new());
+        match load_persisted_projects() {
+            Ok(projects) => {
+                let count = projects.len();
+                for (id, path) in projects {
+                    project_store.add(id, path);
+                }
+                log::info!("loaded {} persisted project(s) on startup", count);
+            }
+            Err(e) => log::warn!("failed to load persisted projects: {}", e),
+        }
+
         let app_state = AppState {
-            projects: Arc::new(ProjectStore::new()),
+            projects: project_store,
             pwa_path: http_cfg.pwa_path.clone(),
         };
         let handle = tokio::spawn(async move {

@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use uuid::Uuid;
 
 pub const CANONICAL_CONTAINERS: &[&str] = &[
     "goal",
@@ -24,16 +23,26 @@ pub const CONTAINER_DISPLAY_NAMES: &[&str] = &[
 ];
 
 #[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum TreeNode {
-    Container {
-        name: String,
-        children: Vec<TreeNode>,
-    },
-    File {
-        name: String,
-        path: String,
-    },
+pub struct TreeNode {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<TreeNode>>,
+}
+
+impl TreeNode {
+    fn container(name: &str, children: Vec<TreeNode>) -> Self {
+        TreeNode {
+            name: name.to_string(),
+            children: Some(children),
+        }
+    }
+
+    fn file(name: &str) -> Self {
+        TreeNode {
+            name: name.to_string(),
+            children: None,
+        }
+    }
 }
 
 pub struct ProjectStore {
@@ -54,10 +63,59 @@ impl ProjectStore {
     pub fn get(&self, id: &str) -> Option<PathBuf> {
         self.projects.lock().unwrap().get(id).cloned()
     }
+
 }
 
-pub fn generate_project_id() -> String {
-    Uuid::new_v4().to_string()
+pub fn derive_project_id(path: &Path) -> String {
+    hex::encode(path.to_string_lossy().as_bytes())
+}
+
+pub fn projects_file_path() -> Result<PathBuf, String> {
+    let home = std::env::var("HOME").map_err(|_| "HOME not set".to_string())?;
+    let dir = PathBuf::from(home).join(".ashd");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("failed to create ~/.ashd/: {}", e))?;
+    Ok(dir.join("projects.json"))
+}
+
+pub fn load_persisted_projects() -> Result<Vec<(String, PathBuf)>, String> {
+    let file_path = projects_file_path()?;
+    if !file_path.exists() {
+        return Ok(Vec::new());
+    }
+    let content = std::fs::read_to_string(&file_path)
+        .map_err(|e| format!("failed to read projects file: {}", e))?;
+    let map: HashMap<String, String> = serde_json::from_str(&content)
+        .map_err(|e| format!("failed to parse projects file: {}", e))?;
+    let mut valid = Vec::new();
+    for (id, path_str) in map {
+        let pb = PathBuf::from(&path_str);
+        if pb.exists() {
+            valid.push((id, pb));
+        }
+    }
+    Ok(valid)
+}
+
+pub fn save_project_to_file(id: &str, path: &Path) -> Result<(), String> {
+    let file_path = projects_file_path()?;
+    let mut map: HashMap<String, String> = if file_path.exists() {
+        let content = std::fs::read_to_string(&file_path)
+            .map_err(|e| format!("failed to read projects file: {}", e))?;
+        if content.trim().is_empty() {
+            HashMap::new()
+        } else {
+            serde_json::from_str(&content).unwrap_or_default()
+        }
+    } else {
+        HashMap::new()
+    };
+    map.insert(id.to_string(), path.to_string_lossy().to_string());
+    let json = serde_json::to_string_pretty(&map)
+        .map_err(|e| format!("failed to serialize projects: {}", e))?;
+    std::fs::write(&file_path, json)
+        .map_err(|e| format!("failed to write projects file: {}", e))?;
+    Ok(())
 }
 
 pub fn validate_and_canonicalize(raw_path: &str) -> Result<PathBuf, String> {
@@ -75,15 +133,15 @@ pub fn validate_and_canonicalize(raw_path: &str) -> Result<PathBuf, String> {
 }
 
 pub fn scaffold_project(project_root: &Path) -> Result<(), String> {
-    let ash_path = project_root.join("ash");
+    let ash_path = project_root.join(".ash");
     if ash_path.exists() {
         return Ok(());
     }
     std::fs::create_dir_all(&ash_path)
-        .map_err(|e| format!("failed to create ash/ directory: {}", e))?;
+        .map_err(|e| format!("failed to create .ash/ directory: {}", e))?;
     for container in CANONICAL_CONTAINERS {
         std::fs::create_dir_all(ash_path.join(container))
-            .map_err(|e| format!("failed to create ash/{}/: {}", container, e))?;
+            .map_err(|e| format!("failed to create .ash/{}/: {}", container, e))?;
     }
     let config_path = ash_path.join("config.yml");
     if !config_path.exists() {
@@ -93,53 +151,47 @@ pub fn scaffold_project(project_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn build_tree(project_root: &Path) -> Result<Vec<TreeNode>, String> {
-    let ash_path = project_root.join("ash");
+pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
+    let ash_path = project_root.join(".ash");
     if !ash_path.exists() || !ash_path.is_dir() {
-        return Err("project does not contain ash/ directory".into());
+        return Err("project does not contain .ash/ directory".into());
     }
+    let root_name = project_root
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "project".to_string());
     let mut containers = Vec::new();
     for (dir_name, display_name) in CANONICAL_CONTAINERS.iter().zip(CONTAINER_DISPLAY_NAMES.iter())
     {
         let container_path = ash_path.join(dir_name);
         let children = if container_path.is_dir() {
-            list_md_files(&container_path, project_root)?
+            list_md_files(&container_path)
         } else {
             Vec::new()
         };
-        containers.push(TreeNode::Container {
-            name: display_name.to_string(),
-            children,
-        });
+        containers.push(TreeNode::container(display_name, children));
     }
-    Ok(containers)
+    Ok(TreeNode {
+        name: root_name,
+        children: Some(containers),
+    })
 }
 
-fn list_md_files(dir: &Path, project_root: &Path) -> Result<Vec<TreeNode>, String> {
+fn list_md_files(dir: &Path) -> Vec<TreeNode> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .map_err(|e| format!("failed to read directory {:?}: {}", dir, e))?
-        .filter_map(|entry| entry.ok())
+        .into_iter()
+        .flat_map(|iter| iter.filter_map(|entry| entry.ok()))
         .filter(|entry| {
             entry.path().extension().map(|ext| ext == "md").unwrap_or(false)
         })
         .collect();
     entries.sort_by_key(|e| e.file_name());
-    let mut files = Vec::new();
-    for entry in entries {
-        let file_name = entry.file_name().to_string_lossy().to_string();
-        let rel_path = entry
-            .path()
-            .strip_prefix(project_root)
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|_| entry.path())
-            .to_string_lossy()
-            .to_string();
-        files.push(TreeNode::File {
-            name: file_name.trim_end_matches(".md").to_string(),
-            path: rel_path,
-        });
-    }
-    Ok(files)
+    entries
+        .iter()
+        .map(|entry| {
+            TreeNode::file(&entry.file_name().to_string_lossy())
+        })
+        .collect()
 }
 
 pub fn read_file_content(project_root: &Path, rel_path: &str) -> Result<String, String> {
@@ -151,11 +203,12 @@ pub fn read_file_content(project_root: &Path, rel_path: &str) -> Result<String, 
     let canonical = full_path
         .canonicalize()
         .map_err(|_| "file not found or inaccessible".to_string())?;
-    let ash_canonical = project_root.join("ash").canonicalize().map_err(|_| {
-        "ash/ directory not found or inaccessible".to_string()
-    })?;
+    let ash_canonical = project_root
+        .join(".ash")
+        .canonicalize()
+        .map_err(|_| ".ash/ directory not found or inaccessible".to_string())?;
     if !canonical.starts_with(&ash_canonical) {
-        return Err("path escapes ash/ directory".into());
+        return Err("path traversal rejected".into());
     }
     if !canonical.is_file() {
         return Err("not a file".into());
@@ -168,7 +221,7 @@ mod tests {
     use super::*;
 
     fn create_test_project(path: &Path) {
-        let ash = path.join("ash");
+        let ash = path.join(".ash");
         std::fs::create_dir_all(ash.join("goal")).unwrap();
         std::fs::create_dir_all(ash.join("design")).unwrap();
         std::fs::create_dir_all(ash.join("master-plan")).unwrap();
@@ -200,40 +253,23 @@ mod tests {
         create_test_project(&tmp);
 
         let tree = build_tree(&tmp).expect("tree should be built");
-        assert_eq!(tree.len(), 6, "should have 6 containers");
+        let root_name = tmp.file_name().unwrap().to_string_lossy().to_string();
+        assert_eq!(tree.name, root_name);
+        let containers = tree.children.as_ref().expect("root should have children");
+        assert_eq!(containers.len(), 6, "should have 6 containers");
 
-        let goal = &tree[0];
-        match goal {
-            TreeNode::Container { name, children } => {
-                assert_eq!(name, "Goal");
-                assert_eq!(children.len(), 1);
-                match &children[0] {
-                    TreeNode::File { name, path } => {
-                        assert_eq!(name, "01-vision");
-                        assert!(path.ends_with("ash/goal/01-vision.md"));
-                    }
-                    _ => panic!("expected file node"),
-                }
-            }
-            _ => panic!("expected container node"),
-        }
+        let goal = &containers[0];
+        assert_eq!(goal.name, "Goal");
+        let goal_children = goal.children.as_ref().expect("Goal should have children");
+        assert_eq!(goal_children.len(), 1);
+        assert_eq!(goal_children[0].name, "01-vision.md");
 
-        let design = &tree[1];
-        match design {
-            TreeNode::Container { name, children } => {
-                assert_eq!(name, "Design");
-                assert_eq!(children.len(), 2);
-                match &children[0] {
-                    TreeNode::File { name, .. } => assert_eq!(name, "01-ui-ux"),
-                    _ => panic!("expected file node"),
-                }
-                match &children[1] {
-                    TreeNode::File { name, .. } => assert_eq!(name, "02-tech-decisions"),
-                    _ => panic!("expected file node"),
-                }
-            }
-            _ => panic!("expected container node"),
-        }
+        let design = &containers[1];
+        assert_eq!(design.name, "Design");
+        let design_children = design.children.as_ref().expect("Design should have children");
+        assert_eq!(design_children.len(), 2);
+        assert_eq!(design_children[0].name, "01-ui-ux.md");
+        assert_eq!(design_children[1].name, "02-tech-decisions.md");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -243,17 +279,15 @@ mod tests {
         let tmp = std::env::temp_dir().join("ashd-test-tree-empty");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
-        std::fs::create_dir_all(tmp.join("ash").join("goal")).unwrap();
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
 
         let tree = build_tree(&tmp).expect("tree should be built");
-        assert_eq!(tree.len(), 6);
-        match &tree[0] {
-            TreeNode::Container { name, children } => {
-                assert_eq!(name, "Goal");
-                assert!(children.is_empty());
-            }
-            _ => panic!("expected container"),
-        }
+        let containers = tree.children.as_ref().expect("root should have children");
+        assert_eq!(containers.len(), 6);
+        let goal = &containers[0];
+        assert_eq!(goal.name, "Goal");
+        let goal_children = goal.children.as_ref().expect("Goal should have children");
+        assert!(goal_children.is_empty());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -268,7 +302,7 @@ mod tests {
         assert!(result.is_err());
         assert!(result
             .unwrap_err()
-            .contains("does not contain ash/ directory"));
+            .contains("does not contain .ash/ directory"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -277,30 +311,19 @@ mod tests {
     fn test_tree_builder_sorts_files_numerically() {
         let tmp = std::env::temp_dir().join("ashd-test-sort");
         let _ = std::fs::remove_dir_all(&tmp);
-        std::fs::create_dir_all(tmp.join("ash").join("goal")).unwrap();
-        std::fs::write(tmp.join("ash").join("goal").join("02-second.md"), "").unwrap();
-        std::fs::write(tmp.join("ash").join("goal").join("01-first.md"), "").unwrap();
-        std::fs::write(tmp.join("ash").join("goal").join("10-tenth.md"), "").unwrap();
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("02-second.md"), "").unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("01-first.md"), "").unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("10-tenth.md"), "").unwrap();
 
         let tree = build_tree(&tmp).expect("tree should be built");
-        match &tree[0] {
-            TreeNode::Container { children, .. } => {
-                assert_eq!(children.len(), 3);
-                match &children[0] {
-                    TreeNode::File { name, .. } => assert_eq!(name, "01-first"),
-                    _ => panic!("expected file"),
-                }
-                match &children[1] {
-                    TreeNode::File { name, .. } => assert_eq!(name, "02-second"),
-                    _ => panic!("expected file"),
-                }
-                match &children[2] {
-                    TreeNode::File { name, .. } => assert_eq!(name, "10-tenth"),
-                    _ => panic!("expected file"),
-                }
-            }
-            _ => panic!("expected container"),
-        }
+        let containers = tree.children.as_ref().expect("root should have children");
+        let goal = &containers[0];
+        let goal_children = goal.children.as_ref().expect("Goal should have children");
+        assert_eq!(goal_children.len(), 3);
+        assert_eq!(goal_children[0].name, "01-first.md");
+        assert_eq!(goal_children[1].name, "02-second.md");
+        assert_eq!(goal_children[2].name, "10-tenth.md");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -313,7 +336,7 @@ mod tests {
 
         scaffold_project(&tmp).expect("scaffolding should succeed");
 
-        let ash = tmp.join("ash");
+        let ash = tmp.join(".ash");
         assert!(ash.exists());
         for container in CANONICAL_CONTAINERS {
             let path = ash.join(container);
@@ -352,7 +375,7 @@ mod tests {
         std::fs::create_dir_all(&tmp).unwrap();
         create_test_project(&tmp);
 
-        let content = read_file_content(&tmp, "ash/goal/01-vision.md")
+        let content = read_file_content(&tmp, ".ash/goal/01-vision.md")
             .expect("should read file content");
         assert_eq!(content, "# Vision\n\nSample content");
 
@@ -370,8 +393,8 @@ mod tests {
         assert!(result.is_err(), "path traversal should be rejected");
         let err = result.unwrap_err();
         assert!(
-            err.contains("escapes") || err.contains("not found") || err.contains("inaccessible"),
-            "error should mention escape/not found, got: {}",
+            err.contains("path traversal rejected"),
+            "error should mention path traversal rejected, got: {}",
             err
         );
 
@@ -387,7 +410,7 @@ mod tests {
 
         let result = read_file_content(
             &tmp,
-            &tmp.join("ash/goal/01-vision.md").to_string_lossy(),
+            &tmp.join(".ash").join("goal").join("01-vision.md").to_string_lossy(),
         );
         assert!(result.is_err());
 
@@ -439,35 +462,129 @@ mod tests {
         scaffold_project(&tmp).expect("scaffold");
         let tree = build_tree(&tmp).expect("build tree");
 
-        // All 6 containers should exist, all empty
-        assert_eq!(tree.len(), 6);
-        for node in &tree {
-            match node {
-                TreeNode::Container { name, children } => {
-                    assert!(children.is_empty(), "{} should be empty", name);
-                }
-                _ => panic!("expected container"),
-            }
+        let containers = tree.children.as_ref().expect("root should have children");
+        assert_eq!(containers.len(), 6);
+        for node in containers {
+            let node_children = node.children.as_ref().expect("container should have children");
+            assert!(node_children.is_empty(), "{} should be empty", node.name);
         }
 
-        // Now add files
-        std::fs::write(tmp.join("ash").join("goal").join("01-vision.md"), "# V").unwrap();
-        std::fs::write(tmp.join("ash").join("design").join("01-ui.md"), "# U").unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("01-vision.md"), "# V").unwrap();
+        std::fs::write(tmp.join(".ash").join("design").join("01-ui.md"), "# U").unwrap();
 
         let tree = build_tree(&tmp).expect("rebuild tree");
-        match &tree[0] {
-            TreeNode::Container { name, children } => {
-                assert_eq!(name, "Goal");
-                assert_eq!(children.len(), 1);
-            }
-            _ => panic!("expected container"),
+        let containers = tree.children.as_ref().expect("root should have children");
+        assert_eq!(containers[0].name, "Goal");
+        assert_eq!(containers[0].children.as_ref().unwrap().len(), 1);
+        assert_eq!(containers[1].name, "Design");
+        assert_eq!(containers[1].children.as_ref().unwrap().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_derive_project_id_is_deterministic() {
+        let path = PathBuf::from("/home/user/my-project");
+        let id1 = derive_project_id(&path);
+        let id2 = derive_project_id(&path);
+        assert_eq!(id1, id2);
+        assert!(!id1.is_empty());
+    }
+
+    #[test]
+    fn test_derive_project_id_is_url_safe() {
+        let path = PathBuf::from("/tmp/test proj!");
+        let id = derive_project_id(&path);
+        assert!(id.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    static HOME_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn with_fake_home<F: FnOnce()>(f: F) {
+        let _guard = HOME_MUTEX.lock().unwrap();
+        let original_home = std::env::var("HOME").ok();
+        let fake_home = std::env::temp_dir().join("ashd-test-home");
+        let _ = std::fs::create_dir_all(&fake_home);
+        std::env::set_var("HOME", fake_home.to_str().unwrap());
+        f();
+        match original_home {
+            Some(h) => std::env::set_var("HOME", h),
+            None => std::env::remove_var("HOME"),
         }
-        match &tree[1] {
-            TreeNode::Container { name, children } => {
-                assert_eq!(name, "Design");
-                assert_eq!(children.len(), 1);
-            }
-            _ => panic!("expected container"),
+        let _ = std::fs::remove_dir_all(&fake_home);
+    }
+
+    #[test]
+    fn test_persistence_save_and_load() {
+        with_fake_home(|| {
+            let tmp_dir = std::env::temp_dir().join("ashd-test-persistence");
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            std::fs::create_dir_all(&tmp_dir).unwrap();
+
+            let project_path = tmp_dir.join("proj");
+            std::fs::create_dir_all(project_path.join(".ash").join("goal")).unwrap();
+
+            let id = derive_project_id(&project_path);
+            save_project_to_file(&id, &project_path).expect("save should succeed");
+
+            let loaded = load_persisted_projects().expect("load should succeed");
+            assert!(loaded.iter().any(|(lid, lpath)| lid == &id && lpath == &project_path),
+                "saved project should appear in loaded projects");
+
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+        });
+    }
+
+    #[test]
+    fn test_persistence_skips_missing_paths() {
+        with_fake_home(|| {
+            let tmp_dir = std::env::temp_dir().join("ashd-test-persistence-skip");
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            std::fs::create_dir_all(&tmp_dir).unwrap();
+
+            let valid_path = tmp_dir.join("valid-proj");
+            std::fs::create_dir_all(valid_path.join(".ash").join("goal")).unwrap();
+
+            let missing_path = tmp_dir.join("gone-proj");
+
+            let id_valid = derive_project_id(&valid_path);
+            let id_missing = derive_project_id(&missing_path);
+
+            save_project_to_file(&id_valid, &valid_path).unwrap();
+            save_project_to_file(&id_missing, &missing_path).unwrap();
+
+            let loaded = load_persisted_projects().expect("load should succeed");
+            assert!(loaded.iter().any(|(id, _)| id == &id_valid));
+            assert!(!loaded.iter().any(|(id, _)| id == &id_missing));
+
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+        });
+    }
+
+    #[test]
+    fn test_build_tree_root_shape() {
+        let tmp = std::env::temp_dir().join("ashd-test-tree-shape");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        create_test_project(&tmp);
+
+        let tree = build_tree(&tmp).expect("tree should be built");
+
+        let json = serde_json::to_value(&tree).expect("should serialize");
+        assert!(json.is_object());
+        assert_eq!(json["name"].as_str().unwrap(), tmp.file_name().unwrap().to_str().unwrap());
+        assert!(json["children"].is_array());
+
+        let containers = json["children"].as_array().unwrap();
+        assert_eq!(containers.len(), 6);
+
+        // Check that file nodes have no "children" key
+        let goal_children = containers[0]["children"].as_array().unwrap();
+        if !goal_children.is_empty() {
+            let file_node = &goal_children[0];
+            assert!(file_node.is_object());
+            assert!(file_node.get("children").is_none(), "file node should not have children");
+            assert!(file_node["name"].as_str().unwrap().ends_with(".md"));
         }
 
         let _ = std::fs::remove_dir_all(&tmp);
