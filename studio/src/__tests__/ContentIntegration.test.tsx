@@ -137,7 +137,7 @@ describe("Content integration", () => {
         contentRefreshKey={0}
       />
     );
-    expect(screen.getByText(/Monitor surface/)).toBeTruthy();
+    expect(screen.getByText(/▶ Run all/)).toBeTruthy();
 
     rerender(
       <MainContent

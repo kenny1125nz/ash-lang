@@ -777,6 +777,105 @@ body {
   margin: 4px 0 0;
 }
 
+/* Monitor surface */
+
+.monitor-surface {
+  padding: 16px 24px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.monitor-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 16px;
+  gap: 16px;
+}
+
+.monitor-summary-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.monitor-branch-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--fg-primary);
+}
+
+.monitor-counts {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.monitor-count-item {
+  font-size: 13px;
+  color: var(--fg-secondary);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.monitor-count-icon {
+  font-size: 14px;
+}
+
+.monitor-summary-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.monitor-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.monitor-table th {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-secondary);
+  font-weight: 600;
+}
+
+.monitor-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.monitor-row {
+  cursor: pointer;
+}
+
+.monitor-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.monitor-task-name {
+  color: var(--fg-primary);
+}
+
+.monitor-status-icon {
+  font-size: 14px;
+}
+
+.monitor-duration,
+.monitor-timestamp {
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.monitor-empty {
+  text-align: center;
+  color: var(--fg-muted);
+  padding: 24px 0;
+}
+
 /* Context menu */
 
 .tree-context-menu {

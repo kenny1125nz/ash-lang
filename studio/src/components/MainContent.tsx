@@ -7,6 +7,7 @@ import { MarkdownErrorBoundary } from "./MarkdownErrorBoundary";
 import { InstructionBox } from "./InstructionBox";
 import { WorkingOverlay } from "./WorkingOverlay";
 import { ExecutionBanner } from "./ExecutionBanner";
+import { MonitorSurface } from "./MonitorSurface";
 import { toDirName } from "../path-utils";
 import { ASHD_ORIGIN } from "../config";
 
@@ -254,6 +255,37 @@ export function MainContent({
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
   }
   if (selectedNode.children && PLACEHOLDER_CONTAINERS.has(selectedNode.name)) {
+    if (selectedNode.name === "Action-plan" && treeRoot) {
+      return (
+        <div className="main-content main-content--viewer" ref={contentRef}>
+          <MonitorSurface
+            selectedNode={selectedNode}
+            projectPath={projectId}
+            treeRoot={treeRoot}
+            onSelect={(path) => store.setActiveSelection(projectId, path)}
+            onRunTask={async (path, node) => {
+              // Reconstruct task path from tree root
+              const parts: string[] = [];
+              let current = treeRoot;
+              for (let i = 0; i < path.length; i++) {
+                current = current.children![path[i]];
+                if (i < path.length - 1) parts.push(toDirName(current.name));
+              }
+              parts.push(node.name);
+              const taskPath = `.ash/${parts.join("/")}`;
+              try {
+                const url = `${ASHD_ORIGIN}/projects/${encodeURIComponent(projectId)}/run`;
+                await fetch(url, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ task_path: taskPath }),
+                });
+              } catch {}
+            }}
+          />
+        </div>
+      );
+    }
     return <div className="main-content"><p className="placeholder-text">{placeholderFor(selectedNode.name)}</p></div>;
   }
   if (contentState.kind === "loading") {
