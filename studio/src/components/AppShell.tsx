@@ -18,6 +18,13 @@ interface OpenResult {
   barePath?: boolean;
 }
 
+function countRunning(node: TreeNode | null): number {
+  if (!node) return 0;
+  if (node.status === "running") return 1;
+  if (!node.children) return 0;
+  return node.children.reduce((sum, c) => sum + countRunning(c), 0);
+}
+
 export function AppShell() {
   const [snapshot, setSnapshot] = useState<StoreState>(store.getState());
   const [showOverlay, setShowOverlay] = useState(false);
@@ -132,6 +139,34 @@ export function AppShell() {
     setMenuPos({ x, y, path, node });
   }, []);
 
+  const handleRunTask = useCallback(async (path: number[], node: TreeNode) => {
+    if (!activeTabRef.current) return;
+    const tab = activeTabRef.current;
+    const treeRoot = tab.treeRoot;
+    if (!treeRoot) return;
+
+    const parts: string[] = [];
+    let current = treeRoot;
+    for (let i = 0; i < path.length; i++) {
+      current = current.children![path[i]];
+      if (i < path.length - 1 || current.children) {
+        parts.push(toDirName(current.name));
+      }
+    }
+    parts.push(node.name);
+    const taskPath = `.ash/${parts.join("/")}`;
+
+    try {
+      await fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task_path: taskPath }),
+      });
+    } catch {
+      // Silently handle failure; status bar shows error via WS patches
+    }
+  }, []);
+
   const handleMenuClose = useCallback(() => {
     setMenuPos(null);
   }, []);
@@ -194,9 +229,12 @@ export function AppShell() {
           store.setExpandedPaths(activeTab.id, next);
         }}
         onContextMenu={handleTreeContextMenu}
+        onRunTask={handleRunTask}
       />
     );
   }
+
+  const runningCount = treeRoot ? countRunning(treeRoot) : 0;
 
   let contextMenuItems: MenuItem[] = [];
   if (menuPos) {
@@ -244,7 +282,7 @@ export function AppShell() {
       />
       <StatusBar
         projectPath={statusPath}
-        runningCount={0}
+        runningCount={runningCount}
         ashdConnected={snapshot.ashdConnected}
       />
 

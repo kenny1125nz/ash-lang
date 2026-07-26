@@ -1,6 +1,16 @@
 export interface TreeNode {
   name: string;
   children?: TreeNode[];
+  status?: "pending" | "running" | "passed" | "failed";
+  last_run?: LastRun;
+}
+
+export interface LastRun {
+  task_id: string;
+  started_at: string;
+  finished_at?: string;
+  exit_code?: number;
+  stderr?: string;
 }
 
 export interface Tab {

@@ -6,6 +6,7 @@ import { MarkdownViewer } from "./MarkdownViewer";
 import { MarkdownErrorBoundary } from "./MarkdownErrorBoundary";
 import { InstructionBox } from "./InstructionBox";
 import { WorkingOverlay } from "./WorkingOverlay";
+import { ExecutionBanner } from "./ExecutionBanner";
 import { toDirName } from "../path-utils";
 import { ASHD_ORIGIN } from "../config";
 
@@ -265,8 +266,22 @@ export function MainContent({
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
   }
 
+  const bannerEl = selectedNode.last_run && selectedNode.status ? (
+    <ExecutionBanner
+      status={selectedNode.status}
+      exitCode={selectedNode.last_run.exit_code ?? null}
+      duration={
+        selectedNode.last_run.started_at && selectedNode.last_run.finished_at
+          ? new Date(selectedNode.last_run.finished_at).getTime() - new Date(selectedNode.last_run.started_at).getTime()
+          : null
+      }
+      stderr={selectedNode.last_run.stderr ?? null}
+    />
+  ) : null;
+
   return (
     <div className="main-content main-content--viewer" ref={contentRef}>
+      {bannerEl}
       <MarkdownErrorBoundary rawContent={contentState.text}>
         <MarkdownViewer
           content={contentState.text}
