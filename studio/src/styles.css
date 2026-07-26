@@ -521,6 +521,7 @@ body {
   display: block;
   align-items: initial;
   justify-content: initial;
+  position: relative;
 }
 
 /* Render error fallback */
@@ -551,4 +552,110 @@ body {
 .ashd-status {
   color: var(--fg-muted);
   font-size: 11px;
+}
+
+/* Instruction box */
+
+.instruct-box-container {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+}
+
+.instruction-box {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.instruction-box-textarea {
+  width: 100%;
+  min-height: 60px;
+  resize: vertical;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  color: var(--fg-primary);
+  font-family: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  outline: none;
+}
+
+.instruction-box-textarea:focus {
+  border-color: var(--accent);
+}
+
+.instruction-box-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Instruct button (document-level) */
+
+.instruct-button {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 15;
+  padding: 6px 14px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.instruct-button:hover {
+  background: #1a8ad4;
+}
+
+/* Working overlay */
+
+.working-overlay-container {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 30, 30, 0.7);
+  z-index: 25;
+}
+
+.working-overlay {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.working-overlay--timeout {
+  background: transparent;
+}
+
+.working-overlay-text {
+  font-size: 14px;
+  color: var(--fg-primary);
+}
+
+.working-overlay--timeout .working-overlay-text {
+  color: #f44747;
+}
+
+.working-overlay-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }

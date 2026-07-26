@@ -128,6 +128,7 @@ function SectionRenderer({
         className={`markdown-section${selected ? " markdown-section--selected" : ""}`}
         data-heading={section.heading}
         data-lines={`${section.startLine}-${section.endLine}`}
+        data-section-path={path.join("-")}
       >
         <div
           className="markdown-heading-area"

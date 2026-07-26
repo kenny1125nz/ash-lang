@@ -1,8 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { TreeNode } from "../types";
+import { SectionNode } from "../markdown/parser";
 import { store } from "../store/store";
 import { MarkdownViewer } from "./MarkdownViewer";
 import { MarkdownErrorBoundary } from "./MarkdownErrorBoundary";
+import { InstructionBox } from "./InstructionBox";
+import { WorkingOverlay } from "./WorkingOverlay";
 import { toDirName } from "../path-utils";
 import { ASHD_ORIGIN } from "../config";
 
@@ -24,6 +27,7 @@ const PLACEHOLDER_ACTORS = "Actor management — Phase 5";
 const PLACEHOLDER_QUALITY = "Quality dashboard — Phase 6";
 
 const PLACEHOLDER_CONTAINERS = new Set(["Action-plan", "Actors", "Quality"]);
+const WORKING_TIMEOUT = 30000;
 
 function placeholderFor(name: string): string {
   switch (name) {
@@ -77,6 +81,12 @@ function cachePath(projectId: string, path: string): string {
   return `${projectId}::${path}`;
 }
 
+interface InstructionPayload {
+  filePath: string;
+  lineRange: { start: number; end: number } | null;
+  instruction: string;
+}
+
 export function MainContent({
   treeRoot,
   selectionPath,
@@ -84,6 +94,12 @@ export function MainContent({
 }: MainContentProps) {
   const [contentState, setContentState] = useState<ContentState>({ kind: "idle" });
   const prevKeyRef = useRef("");
+
+  const [selectedSection, setSelectedSection] = useState<SectionNode | null>(null);
+  const [showInstructBox, setShowInstructBox] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const workingKeyRef = useRef(0);
 
   const selectedNode = treeRoot && selectionPath.length > 0
     ? walkToNode(treeRoot, selectionPath)
@@ -159,7 +175,57 @@ export function MainContent({
     }
 
     loadContent(paths);
-  }, [treeRoot, selectionPath, loadContent]);
+  }, [treeRoot, selectionPath, loadContent, projectId]);
+
+  const handleSectionSelect = useCallback((section: SectionNode | null) => {
+    setSelectedSection(section);
+    if (section) {
+      setShowInstructBox(true);
+    }
+  }, []);
+
+  const handleInstructionSubmit = useCallback(
+    (instruction: string) => {
+      setShowInstructBox(false);
+
+      const filePath = computeFilePath();
+      const lineRange = selectedSection
+        ? { start: selectedSection.startLine, end: selectedSection.endLine }
+        : null;
+
+      const payload: InstructionPayload = { filePath, lineRange, instruction };
+      console.log("instruction dispatch:", payload);
+
+      const key = ++workingKeyRef.current;
+      setWorking(true);
+      setTimedOut(false);
+
+      setTimeout(() => {
+        if (workingKeyRef.current === key) {
+          setTimedOut(true);
+        }
+      }, WORKING_TIMEOUT);
+    },
+    [selectedSection]
+  );
+
+  const handleInstructionDismiss = useCallback(() => {
+    setShowInstructBox(false);
+  }, []);
+
+  const handleTimeout = useCallback(() => {
+    setWorking(false);
+  }, []);
+
+  const handleDocInstruct = useCallback(() => {
+    setShowInstructBox(true);
+  }, []);
+
+  function computeFilePath(): string {
+    if (!treeRoot || selectionPath.length === 0) return "";
+    const paths = getFetchPaths(treeRoot, selectionPath);
+    return paths.length > 0 ? paths[0] : "";
+  }
 
   if (!selectedNode) {
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
@@ -188,8 +254,32 @@ export function MainContent({
   return (
     <div className="main-content main-content--viewer">
       <MarkdownErrorBoundary rawContent={contentState.text}>
-        <MarkdownViewer content={contentState.text} />
+        <MarkdownViewer
+          content={contentState.text}
+          onSectionSelect={handleSectionSelect}
+        />
       </MarkdownErrorBoundary>
+
+      {showInstructBox && (
+        <div className="instruct-box-container">
+          <InstructionBox
+            onSubmit={handleInstructionSubmit}
+            onDismiss={handleInstructionDismiss}
+          />
+        </div>
+      )}
+
+      {!showInstructBox && !selectedSection && !working && (
+        <button className="instruct-button" onClick={handleDocInstruct} title="Instruct (Ctrl+Enter)">
+          Instruct
+        </button>
+      )}
+
+      {working && (
+        <div className="main-content working-overlay-container">
+          <WorkingOverlay timeout={WORKING_TIMEOUT} onTimeout={handleTimeout} />
+        </div>
+      )}
     </div>
   );
 }
