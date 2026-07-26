@@ -22,8 +22,8 @@ use tower_http::services::ServeDir;
 use crate::execution_state::{save_execution_store, ExecutionState, ExecutionStore};
 use crate::project_watcher::ProjectWatcherManager;
 use crate::projects::{
-    annotate_tree, build_tree, derive_project_id, read_file_content, save_project_to_file,
-    scaffold_project, validate_and_canonicalize, ProjectStore,
+    annotate_tree, build_tree, derive_project_id, read_assignments, read_file_content,
+    save_project_to_file, scaffold_project, validate_and_canonicalize, ProjectStore,
 };
 use crate::registry::ProcessRegistry;
 
@@ -74,6 +74,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/projects/{id}/", get(get_project_tree))
         .route("/projects/{id}/file", get(get_file_content))
+        .route("/projects/{id}/assignments", get(get_assignments))
         .route("/projects/{id}/ws", get(ws_handler))
         .route("/projects/{id}/instruct", post(instruct_handler))
         .route("/projects/{id}/open", post(open_handler))
@@ -121,6 +122,24 @@ async fn get_file_content(
                 err_json(StatusCode::NOT_FOUND, e).into_response()
             }
         }
+    }
+}
+
+async fn get_assignments(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    let path = match state.projects.get(&id) {
+        Some(p) => p,
+        None => return err_json(StatusCode::NOT_FOUND, "project not found").into_response(),
+    };
+    match read_assignments(&path) {
+        Ok(content) => {
+            let parsed: serde_json::Value =
+                serde_json::from_str(&content).unwrap_or(serde_json::json!({}));
+            (StatusCode::OK, Json(parsed)).into_response()
+        }
+        Err(e) => err_json(StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }
 }
 
@@ -1475,6 +1494,74 @@ mod tests {
         let loaded = loaded_store.get("t1");
         assert!(loaded.is_some(), "state should survive restart");
         assert_eq!(loaded.unwrap().status, "passed");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_get_assignments_file_present() {
+        let tmp = std::env::temp_dir().join("ashd-test-get-assignments");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash")).unwrap();
+        std::fs::write(
+            tmp.join(".ash").join(".assignments.json"),
+            r#"{"actors/brainstorming/01-assess.md": ["Goal", "Design"]}"#,
+        )
+        .unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: ProjectWatcherManager::new(),
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
+        };
+
+        let resp = get_assignments(State(state), Path(project_id)).await.into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let assignments = json.as_object().unwrap();
+        assert_eq!(
+            assignments["actors/brainstorming/01-assess.md"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect::<Vec<_>>(),
+            vec!["Goal", "Design"]
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_get_assignments_file_absent() {
+        let tmp = std::env::temp_dir().join("ashd-test-get-assignments-absent");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash")).unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: ProjectWatcherManager::new(),
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
+        };
+
+        let resp = get_assignments(State(state), Path(project_id)).await.into_response();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json.as_object().unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

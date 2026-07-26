@@ -25,6 +25,18 @@ pub const CONTAINER_DISPLAY_NAMES: &[&str] = &[
     "Actors",
 ];
 
+#[derive(Debug, Default, Serialize)]
+pub struct ActorFrontmatter {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub read: Vec<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct TreeNode {
     pub name: String,
@@ -34,6 +46,8 @@ pub struct TreeNode {
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_run: Option<LastRun>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<ActorFrontmatter>,
 }
 
 impl TreeNode {
@@ -43,6 +57,7 @@ impl TreeNode {
             children: Some(children),
             status: None,
             last_run: None,
+            metadata: None,
         }
     }
 
@@ -52,6 +67,7 @@ impl TreeNode {
             children: None,
             status: None,
             last_run: None,
+            metadata: None,
         }
     }
 }
@@ -217,6 +233,7 @@ pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
         children: Some(containers),
         status: None,
         last_run: None,
+        metadata: None,
     })
 }
 
@@ -250,10 +267,77 @@ fn list_actor_tree(dir: &Path) -> Result<Vec<TreeNode>, String> {
             let children = list_actor_tree(&path)?;
             nodes.push(TreeNode::container(&name, children));
         } else if path.extension().map(|ext| ext == "md").unwrap_or(false) {
-            nodes.push(TreeNode::file(&name));
+            let metadata = read_actor_metadata(&path);
+            nodes.push(TreeNode {
+                name,
+                children: None,
+                status: None,
+                last_run: None,
+                metadata: Some(metadata),
+            });
         }
     }
     Ok(nodes)
+}
+
+fn read_actor_metadata(path: &Path) -> ActorFrontmatter {
+    let content = match std::fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(_) => return ActorFrontmatter::default(),
+    };
+    parse_actor_frontmatter(&content)
+}
+
+fn parse_actor_frontmatter(content: &str) -> ActorFrontmatter {
+    let trimmed = content.trim_start();
+    if !trimmed.starts_with("---") {
+        return ActorFrontmatter::default();
+    }
+    let after_first = &trimmed[3..];
+    let end = if let Some(pos) = after_first.find("\n---") {
+        pos
+    } else {
+        return ActorFrontmatter::default();
+    };
+    let fm_block = &after_first[..end];
+    parse_actor_frontmatter_lines(fm_block)
+}
+
+fn parse_actor_frontmatter_lines(block: &str) -> ActorFrontmatter {
+    let mut fm = ActorFrontmatter::default();
+    for line in block.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = trimmed.split_once(':') {
+            let key = key.trim();
+            let val_raw = value.trim();
+            match key {
+                "model" | "agent" | "role" => {
+                    let val = val_raw.trim_matches('"').trim_matches('\'').to_string();
+                    if val.is_empty() {
+                        continue;
+                    }
+                    match key {
+                        "model" => fm.model = Some(val),
+                        "agent" => fm.agent = Some(val),
+                        "role" => fm.role = Some(val),
+                        _ => unreachable!(),
+                    }
+                }
+                "read" => {
+                    if val_raw.is_empty() {
+                        fm.read = Vec::new();
+                    } else {
+                        fm.read = val_raw.split(',').map(|s| s.trim().to_string()).collect();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fm
 }
 
 pub fn read_file_content(project_root: &Path, rel_path: &str) -> Result<String, String> {
@@ -276,6 +360,14 @@ pub fn read_file_content(project_root: &Path, rel_path: &str) -> Result<String, 
         return Err("not a file".into());
     }
     std::fs::read_to_string(&canonical).map_err(|e| format!("failed to read file: {}", e))
+}
+
+pub fn read_assignments(project_root: &Path) -> Result<String, String> {
+    let path = project_root.join(".ash/.assignments.json");
+    if !path.exists() {
+        return Ok("{}".to_string());
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("failed to read assignments: {}", e))
 }
 
 #[cfg(test)]
@@ -689,19 +781,160 @@ mod tests {
     }
 
     #[test]
+    fn test_actor_frontmatter_parsed_into_metadata() {
+        let tmp = std::env::temp_dir().join("ashd-test-actor-fm");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ash = tmp.join(".ash");
+        std::fs::create_dir_all(ash.join("goal")).unwrap();
+        std::fs::create_dir_all(ash.join("actors").join("quality")).unwrap();
+
+        // Full frontmatter
+        std::fs::write(
+            ash.join("actors").join("quality").join("01-assess.md"),
+            "---\nagent: opencode\nmodel: gpt-4\nrole: reviewer\nread: Goal, Design\n---\n# Assess quality",
+        ).unwrap();
+
+        // Partial frontmatter
+        std::fs::write(
+            ash.join("actors").join("quality").join("02-minimal.md"),
+            "---\nagent: claude\n---\n# Minimal",
+        ).unwrap();
+
+        // No frontmatter
+        std::fs::write(
+            ash.join("actors").join("quality").join("03-plain.md"),
+            "# Plain markdown content",
+        ).unwrap();
+
+        // Empty value
+        std::fs::write(
+            ash.join("actors").join("quality").join("04-empty.md"),
+            "---\nagent: foo\nmodel: \n---\n",
+        ).unwrap();
+
+        let tree = build_tree(&tmp).expect("tree should build");
+        let actors = tree.children.as_ref().unwrap().iter().find(|c| c.name == "Actors").unwrap();
+        let quality = actors.children.as_ref().unwrap().iter().find(|c| c.name == "quality").unwrap();
+
+        let assess = quality.children.as_ref().unwrap().iter().find(|f| f.name == "01-assess.md").unwrap();
+        let fm = assess.metadata.as_ref().expect("actor file should have metadata");
+        assert_eq!(fm.agent.as_deref(), Some("opencode"));
+        assert_eq!(fm.model.as_deref(), Some("gpt-4"));
+        assert_eq!(fm.role.as_deref(), Some("reviewer"));
+        assert_eq!(fm.read, vec!["Goal", "Design"]);
+
+        let minimal = quality.children.as_ref().unwrap().iter().find(|f| f.name == "02-minimal.md").unwrap();
+        let fm = minimal.metadata.as_ref().expect("actor file should have metadata");
+        assert_eq!(fm.agent.as_deref(), Some("claude"));
+        assert!(fm.model.is_none());
+        assert!(fm.role.is_none());
+        assert!(fm.read.is_empty());
+
+        let plain = quality.children.as_ref().unwrap().iter().find(|f| f.name == "03-plain.md").unwrap();
+        let fm = plain.metadata.as_ref().expect("actor file should have metadata");
+        assert!(fm.agent.is_none());
+        assert!(fm.model.is_none());
+        assert!(fm.role.is_none());
+        assert!(fm.read.is_empty());
+
+        let empty = quality.children.as_ref().unwrap().iter().find(|f| f.name == "04-empty.md").unwrap();
+        let fm = empty.metadata.as_ref().expect("actor file should have metadata");
+        assert_eq!(fm.agent.as_deref(), Some("foo"));
+        assert!(fm.model.is_none(), "empty values should be omitted");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_actor_metadata_absent_on_non_actor_files() {
+        let tmp = std::env::temp_dir().join("ashd-test-non-actor-metadata");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ash = tmp.join(".ash");
+        std::fs::create_dir_all(ash.join("goal")).unwrap();
+        std::fs::write(ash.join("goal").join("01-vision.md"), "# V").unwrap();
+        std::fs::create_dir_all(ash.join("design")).unwrap();
+        std::fs::write(ash.join("design").join("01-ui.md"), "# U").unwrap();
+        // No actors/ directory
+
+        let tree = build_tree(&tmp).expect("tree should build");
+        let json = serde_json::to_value(&tree).expect("serialize");
+
+        // Non-actor files should not have metadata field
+        let goal_children = json["children"][0]["children"].as_array().unwrap();
+        let file = &goal_children[0];
+        assert!(file.get("metadata").is_none(), "non-actor file should not have metadata");
+
+        // No Actors container at all
+        assert!(json["children"].as_array().unwrap().iter().all(|c| c["name"].as_str().unwrap() != "Actors"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn test_no_actors_node_when_dir_absent() {
         let tmp = std::env::temp_dir().join("ashd-test-no-actors");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let ash = tmp.join(".ash");
         std::fs::create_dir_all(ash.join("goal")).unwrap();
-        // Do NOT create an actors/ directory
 
         let tree = build_tree(&tmp).expect("tree should build");
         let actors = tree.children.as_ref().unwrap().iter().find(|c| c.name == "Actors");
         assert!(actors.is_none(), "Actors should not appear when directory is absent");
-        // Other containers still present
         assert!(tree.children.as_ref().unwrap().iter().any(|c| c.name == "Goal"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_read_assignments_file_present() {
+        let tmp = std::env::temp_dir().join("ashd-test-assignments");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp.join(".ash")).unwrap();
+        std::fs::write(
+            tmp.join(".ash").join(".assignments.json"),
+            r#"{"actors/brainstorming/01-assess.md": ["Goal", "Design"]}"#,
+        )
+        .unwrap();
+
+        let result = read_assignments(&tmp).expect("should read assignments");
+        assert_eq!(result, r#"{"actors/brainstorming/01-assess.md": ["Goal", "Design"]}"#);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_read_assignments_file_absent() {
+        let tmp = std::env::temp_dir().join("ashd-test-assignments-absent");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp.join(".ash")).unwrap();
+
+        let result = read_assignments(&tmp).expect("should return empty object");
+        assert_eq!(result, "{}");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_no_regression_on_phase1_tree_shape() {
+        let tmp = std::env::temp_dir().join("ashd-test-regression");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ash = tmp.join(".ash");
+        std::fs::create_dir_all(ash.join("goal")).unwrap();
+        std::fs::create_dir_all(ash.join("design")).unwrap();
+        std::fs::write(ash.join("goal").join("01-vision.md"), "# V").unwrap();
+        std::fs::write(ash.join("design").join("01-ui-ux.md"), "# U").unwrap();
+
+        let tree = build_tree(&tmp).expect("tree should build");
+        let json = serde_json::to_value(&tree).expect("serialize");
+        let containers = json["children"].as_array().unwrap();
+        assert_eq!(containers.len(), 2);
+        assert_eq!(containers[0]["name"].as_str().unwrap(), "Goal");
+        assert_eq!(containers[1]["name"].as_str().unwrap(), "Design");
+        assert!(containers.iter().all(|c| c["name"].as_str().unwrap() != "Actors"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
