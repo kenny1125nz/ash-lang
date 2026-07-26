@@ -36,7 +36,7 @@ Extend the Phase 2 WebSocket infrastructure to carry execution status updates.
 
 - **`"replace"` patch on viewed leaf updates execution banner.** Set the store's selected node to a leaf with `status: "running"` and `last_run: { task_id: "t1", started_at: "2024-01-01T00:00:00Z", finished_at: "2024-01-01T00:01:00Z", exit_code: 1 }` (pre-populated, as after a reconnect re-fetch). The `<ExecutionBanner>` in the main content panel shows a ⟳ spinner (because `status` is `"running"`). Send a WS `"replace"` patch `{ "op": "replace", "path": "/action-plan/01-core/01-task/status", "value": "failed" }`. Assert the banner DOM now shows ✗ and exit code 1 — the status icon and text derive from the updated `node.status`, while the exit code comes from the pre-existing `node.last_run`. Guards that the banner re-renders on status change in the store snapshot and that the path-match check works correctly. [CONFLICT: Phase 3 / 02] The `stderr` field is not present in the tree response — the `<pre>` block for stderr cannot be tested until task 02 is updated or a separate stderr-fetch mechanism is added.
 
-- **File-content `"update"` patches are unaffected.** Verify that an existing `{ "op": "update", "path": "ash/goal/01-vision.md", "value": "new content" }` patch still routes through the content cache path and re-renders the markdown viewer — exactly as it did before. The `"replace"` handler added by this task must not intercept or alter `"update"` message processing. Guards that the op routing (`"replace"` ↔ `"update"`) is an additive change that doesn't regress Phase 2.
+- **File-content `"update"` patches are unaffected.** Verify that an existing `{ "op": "update", "path": ".ash/goal/01-vision.md", "value": "new content" }` patch still routes through the content cache path and re-renders the markdown viewer — exactly as it did before. The `"replace"` handler added by this task must not intercept or alter `"update"` message processing. Guards that the op routing (`"replace"` ↔ `"update"`) is an additive change that doesn't regress Phase 2.
 
 ## Key Interfaces / Data Structures
 
@@ -53,7 +53,7 @@ The `/projects/{id}/ws` socket now carries two op types. The existing `"update"`
 ```
 
 - `"op"` — `"replace"` for tree-node status updates (distinct from `"update"` for file content).
-- `"path"` — JSON Pointer (RFC 6901) into the action-plan sub-tree. Segments match the directory/file hierarchy under `ash/action-plan/`, anchored from the project root's "action-plan" container. The final segment is `"status"` — always ends in `/status` since only status fields are patched.
+- `"path"` — JSON Pointer (RFC 6901) into the action-plan sub-tree. Segments match the directory/file hierarchy under `.ash/action-plan/`, anchored from the project root's "action-plan" container. The final segment is `"status"` — always ends in `/status` since only status fields are patched.
 - `"value"` — one of `"pending"`, `"running"`, `"passed"`, or `"failed"`. Matches the `status` field on the `TreeNode` type defined in Phase 3 / 03.
 
 The JSON Pointer path uses segments that match `TreeNode.name` — since children are a `TreeNode[]` array (per Phase 1 / 01 and Phase 1 / 02), the walk iterates at each level to find the child whose `name` matches the current segment. File `name`s are sans-extension per Phase 1 / 02 (e.g., `"01-task"` not `"01-task.md"`), so the JSON Pointer segment for a leaf is the file stem.

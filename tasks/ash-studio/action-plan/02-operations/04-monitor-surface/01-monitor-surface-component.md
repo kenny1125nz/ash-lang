@@ -20,7 +20,7 @@ Build the monitor surface rendered when an action plan branch node is selected, 
 
 ## Acceptance Criteria
 
-1. **Monitor surface replaces Phase 1 branch placeholder.** Selecting any action plan branch node (including Action plan root) in the project tree renders the `<MonitorSurface>` component in `MainContent`, replacing the Phase 1 / 04 placeholder text ("Monitor surface — Phase 4"). Non-action-plan nodes (Goal, Design, Master plan, Actors, Quality, file leaves) continue to render their existing views — the monitor surface condition is `selectedNode.type === "container" && selectedNode.path.startsWith("ash/action-plan")`.
+1. **Monitor surface replaces Phase 1 branch placeholder.** Selecting any action plan branch node (including Action plan root) in the project tree renders the `<MonitorSurface>` component in `MainContent`, replacing the Phase 1 / 04 placeholder text ("Monitor surface — Phase 4"). Non-action-plan nodes (Goal, Design, Master plan, Actors, Quality, file leaves) continue to render their existing views — the monitor surface condition is determined by whether the selected container is within the action-plan subtree (identified by tree position — the second-level child under root with name matching the Action-plan container).
 
 2. **Summary bar displays branch name with cascaded aggregated counts.** The summary bar at the top of the monitor surface shows: the branch name (from `selectedNode.name`), aggregated leaf counts grouped by status with icons in the order failed, running, pending, passed (e.g. "1 ✗ failed · 1 ⟳ running · 2 ○ pending · 3 ✓ passed"), a "Run all" button, and a "Cancel all" button. Counts include all descendant leaves recursively — not just direct children.
 
@@ -28,11 +28,11 @@ Build the monitor surface rendered when an action plan branch node is selected, 
 
 4. **"Cancel all" visibility tied to running state.** Visible only when at least one descendant leaf has `status: "running"` or `status: "pending"`. Hidden (not rendered) otherwise. Sends cancel payloads via `POST /projects/{id}/run` for each running/pending leaf in tree order. The cancel/query mechanism is deferred per tech decision 1a — the `POST /projects/{id}/run` cancel payload format is not yet defined. The button is a no-op stub until cancel is implemented in a later task.
 
-5. **Task list table renders all descendant leaf tasks as flat rows.** Below the summary bar, a table shows one row per descendant leaf. Columns: **Task name** — the path relative to the selected branch (e.g. `01-core/01-task` for a leaf at `ash/action-plan/01-core/01-task.md` when the branch is `ash/action-plan/01-core`), constructed by stripping the branch's path prefix and the `.md` extension; **Status** — the status icon (○ for undefined, ⟳ for pending/running, ✓ for passed, ✗ for failed); **Duration** — computed from `last_run.started_at` to `last_run.finished_at`, formatted as human-readable elapsed time, or "—" when `last_run` is absent; **Timestamp** — formatted from `last_run.finished_at || last_run.started_at`, or "—" when `last_run` is absent.
+5. **Task list table renders all descendant leaf tasks as flat rows.** Below the summary bar, a table shows one row per descendant leaf. Columns: **Task name** — the path relative to the selected branch (e.g. `01-core/01-task` for a leaf at `.ash/action-plan/01-core/01-task.md` when the branch is `.ash/action-plan/01-core`), constructed by stripping the branch's path prefix and the `.md` extension; **Status** — the status icon (○ for undefined, ⟳ for pending/running, ✓ for passed, ✗ for failed); **Duration** — computed from `last_run.started_at` to `last_run.finished_at`, formatted as human-readable elapsed time, or "—" when `last_run` is absent; **Timestamp** — formatted from `last_run.finished_at || last_run.started_at`, or "—" when `last_run` is absent.
 
 6. **Table rows sorted: failed, running, pending, passed.** Rows are ordered top-to-bottom: tasks with `status: "failed"` first, then `status: "running"` and `status: "pending"`, then `status: undefined` (never run), then `status: "passed"`. Within each group, rows are sorted alphabetically by task name. The sort is computed as a pure function from tree data — the table re-sorts automatically when a WS "replace" patch changes any descendant's status.
 
-7. **Row click navigates the tree to the leaf.** Clicking a table row calls the `onSelect` callback with the leaf's full `TreeNode.path`. The `MainContent` component (Phase 1 / 04) updates the active selection in the store; `ProjectTree` (Phase 1 / 02) scrolls to the leaf, highlights it, and expands ancestor containers so the leaf is visible. The tree navigation path is unchanged from Phase 1 — this task only adds a new trigger for it (row click).
+7. **Row click navigates the tree to the leaf.** Clicking a table row calls the `onSelect` callback with a breadcrumb array identifying the leaf's position in the tree. The `MainContent` component (Phase 1 / 04) updates the active selection in the store; `ProjectTree` (Phase 1 / 02) scrolls to the leaf, highlights it, and expands ancestor containers so the leaf is visible.
 
 8. **Table reacts to tree cache changes without polling.** The data displayed in the summary bar and table is a pure computation from the active tab's `treeRoot` in the store. When WS "replace" patches or a reconnect re-fetch update the tree cache, the store snapshot change triggers a re-render that recomputes counts, sorting, and row data. No separate network requests, no polling, no subscriptions beyond the existing store mechanism.
 
@@ -44,7 +44,7 @@ Build the monitor surface rendered when an action plan branch node is selected, 
 
 - **"Run all" button disabled when a descendant is running; enabled otherwise.** Fixture with 3 leaves — change one to `status: "running"` → assert the "Run all" button has the `disabled` attribute. Change all leaves to `status: "passed"` → assert the button is enabled (no `disabled` attribute). Guards the running-state gating.
 
-- **Row click calls onSelect with the leaf's full path.** Create a branch with a leaf at `path: "ash/action-plan/01-core/01-task.md"`. Render with a mock `onSelect`. Simulate clicking the corresponding table row. Assert `onSelect` was called exactly once with `"ash/action-plan/01-core/01-task.md"`. Guards the tree navigation wiring — the same path that `ProjectTree` uses for selection.
+- **Row click calls onSelect with the leaf's breadcrumb.** Create a branch with a leaf at the expected tree position. Render with a mock `onSelect`. Simulate clicking the corresponding table row. Assert `onSelect` was called with the correct breadcrumb array identifying the leaf node in the tree. Guards the tree navigation wiring.
 
 ## Key Interfaces / Data Structures
 
@@ -72,10 +72,8 @@ The `TreeNode` type already carries `status` and `last_run` fields on action pla
 
 ```
 TreeNode = {
-  type: "container" | "file"
   name: string
-  path: string
-  children?: TreeNode[]
+  children?: TreeNode[]                  // present = container, absent = file
   status?: "pending" | "running" | "passed" | "failed"
   last_run?: {
     task_id: string

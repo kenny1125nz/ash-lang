@@ -26,9 +26,9 @@ Build the React application shell: layout, tab bar, project tree component, and 
 
 3. **Project opening flow:** submitting a path in the text-input overlay sends `POST /projects` with `{ path }` to the ashd origin. On success (`{ ok: true, data: <tree> }`), a new tab is added with the returned tree data and becomes active. On error (`{ ok: false, error: "..." }`), an inline error message is shown in the overlay (the overlay stays open for retry). On a "bare path" response (ashd signals the path needs scaffolding — exact signal format to be defined by task 01 per Decision 9's two-step flow), a confirmation dialog appears; confirming triggers the scaffold via another POST; cancelling closes the overlay with no tab created.
 
-4. **Project tree renders a recursive node structure.** Root node → container children → file leaves, using the JSON shape from `GET /projects/{id}/` (container nodes have `type: "container"`, `name`, `children: [...]`; file nodes have `type: "file"`, `name`, `path`). Expand/collapse toggles via chevron icon on containers. Clicking a node label selects it (highlight style). Arrow keys navigate up/down through visible nodes; Enter selects; Left collapses a container; Right expands a container. No status indicators — all nodes render without status dots, spinners, checkmarks, or X marks. No run buttons.
+4. **Project tree renders a recursive node structure.** Root node → container children → file leaves. Containers have a `children` array; file leaf nodes have only `name`. Expand/collapse toggles via chevron icon on containers. Clicking a node label selects it (highlight style). Arrow keys navigate up/down through visible nodes; Enter selects; Left collapses a container; Right expands a container. No status indicators — all nodes render without status dots, spinners, checkmarks, or X marks. No run buttons.
 
-5. **Tab isolation via plain JS store:** each tab stores its own tree data, `activeSelection` (the selected node path or null), and expansion state (a set of expanded node paths). Switching tabs renders the tree for the new active tab with its selection and expansion restored. Closing a tab removes its entry from the store. Closing the last tab shows the empty-state layout (tab bar with only the "+" button, empty tree panel, empty content area).
+5. **Tab isolation via plain JS store:** each tab stores its own tree data, `activeSelection` (breadcrumb array identifying the selected node by tree position, e.g. `[0, 1]` for root.children[0].children[1], or null), and expansion state (a set of expanded node breadcrumbs serialized as strings). Switching tabs renders the tree for the new active tab with its selection and expansion restored. Closing a tab removes its entry from the store. Closing the last tab shows the empty-state layout (tab bar with only the "+" button, empty tree panel, empty content area).
 
 6. **Status bar (left)** shows the active project's root path (last segment of the path, e.g. `my-project`). **Status bar (right)** shows a placeholder refresh indicator (static text or icon, non-interactive) and a running-operations counter stub that always reads "0 running" or equivalent — no dynamic value until Phase 3.
 
@@ -58,15 +58,13 @@ Tab = {
   id: string,              // unique, generated on creation
   projectPath: string,     // absolute path from POST /projects
   treeRoot: TreeNode | null, // null until tree loads
-  activeSelection: string | null, // selected node path (e.g. "Goal/01-vision")
-  expandedPaths: Set<string>,     // set of expanded container node paths
+  activeSelection: number[] | null, // breadcrumb to selected node (e.g. [0, 1] = root.children[0].children[1])
+  expandedPaths: Set<string>,     // set of expanded container node breadcrumbs (serialized)
 }
 
 TreeNode = {
-  type: "container" | "file",
-  name: string,              // display name (without number prefix for files)
-  path: string,              // ashd-relative path (e.g. "ash/goal/01-vision.md")
-  children?: TreeNode[],     // only on containers, sorted
+  name: string,              // raw filename (e.g. "01-vision.md") or directory name (e.g. "Goal")
+  children?: TreeNode[],     // present = container, absent = file. Empty array for empty containers.
 }
 ```
 
@@ -78,7 +76,7 @@ The store emits change events. A single `useEffect` at the root subscribes; a si
 
 - `<TabBar tabs={Tab[]} activeTabId={string} onSwitchTab={fn} onCloseTab={fn} onNewProject={fn} />` — renders tabs from props. "+" button calls `onNewProject`.
 
-- `<ProjectTree root={TreeNode | null} activeSelection={string | null} expandedPaths={Set<string>} onSelect={fn} onToggleExpand={fn} />` — recursive renderer. Each tree node receives its depth and callbacks. Returns null / empty state when `root` is null.
+- `<ProjectTree root={TreeNode | null} activeSelection={number[] | null} expandedPaths={Set<string>} onSelect={fn} onToggleExpand={fn} />` — recursive renderer.
 
 - `<StatusBar projectPath={string | null} runningCount={number} />` — renders the bottom bar. `runningCount` is always 0 in this task.
 
@@ -88,25 +86,19 @@ The tree fixture used during development matches the ashd tree JSON shape from t
 
 ```json
 {
-  "type": "container",
   "name": "my-project",
-  "path": "ash",
   "children": [
     {
-      "type": "container",
       "name": "Goal",
-      "path": "ash/goal",
       "children": [
-        { "type": "file", "name": "01-vision", "path": "ash/goal/01-vision.md" }
+        { "name": "01-vision.md" }
       ]
     },
     {
-      "type": "container",
       "name": "Design",
-      "path": "ash/design",
       "children": [
-        { "type": "file", "name": "01-ui-ux", "path": "ash/design/01-ui-ux.md" },
-        { "type": "file", "name": "02-tech-decisions", "path": "ash/design/02-tech-decisions.md" }
+        { "name": "01-ui-ux.md" },
+        { "name": "02-tech-decisions.md" }
       ]
     }
   ]

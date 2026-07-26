@@ -74,6 +74,60 @@ Shows: project root path, file last-refresh timestamp, and a running-operations 
 
 ---
 
+## Visual Styles
+
+The studio must feel like a native desktop tool, not a web page. Visual style follows VS Code's conventions to reinforce this identity and provide a familiar, professional working environment.
+
+### Desktop-app look and feel
+
+- **No rounded corners or cards.** Panels, buttons, inputs, and overlays use sharp corners (`border-radius: 0`) — VS Code uses 1–2px rounding at most for specific controls, never the pill/card aesthetic of consumer web apps.
+- **Flat, muted surfaces.** Backgrounds are flat colors without gradient or shadow depth. The tree, content area, and status bar form a single continuous surface — no drop shadows or elevation layers separating panels. The only visual separation between zones is a 1px border line.
+- **Thin, compact chrome.** The tab bar, status bar, and tree panel use minimal padding and thin borders (1px). No oversized headers, no generous whitespace. Density matches a code editor, not a marketing website.
+- **No animated transitions on layout.** Content switches immediately on selection. The "Working..." indicator is a simple spinner overlay. No page transitions, no fade-in/fade-out of panels.
+
+### Color scheme
+
+Follows VS Code Dark+ (Default Dark) color palette:
+
+| Token | Value | Usage |
+|-------|-------|-------|
+| `--bg-primary` | `#1e1e1e` | Editor background, content panel |
+| `--bg-secondary` | `#252526` | Sidebar, tree panel, tab bar |
+| `--bg-tertiary` | `#2d2d2d` | Status bar, input fields |
+| `--border` | `#3c3c3c` | Panel borders, separators |
+| `--fg-primary` | `#cccccc` | Primary text |
+| `--fg-secondary` | `#858585` | Secondary text, tree node labels |
+| `--fg-muted` | `#6a6a6a` | Placeholder text, disabled state |
+| `--accent` | `#007acc` | Selection highlight, focus rings, links |
+| `--accent-dim` | `#094771` | Inactive selection (tree focus lost) |
+| `--success` | `#4ec9b0` | Passed checkmark |
+| `--warning` | `#cca700` | Warnings |
+| `--error` | `#f44747` | Failed X, error text |
+| `--running` | `#3794ff` | Spinner, running state |
+
+Status dots on the tree: pending (`#6a6a6a`), running (`#3794ff`), passed (`#4ec9b0`), failed (`#f44747`).
+
+Selection highlight on tree nodes and text follows the `--accent` / `--accent-dim` convention.
+
+### Typography
+
+- **Font family:** `"Cascadia Code", "Fira Code", "JetBrains Mono", "Consolas", "Courier New", monospace` — matching VS Code's default monospace stack.
+- **Font size:** `13px` for tree labels, status bar, tab bar, and UI chrome. `14px` for markdown body text in the content panel. Code blocks use `13px`.
+- **Line height:** `1.5` for markdown body text; `1.4` for UI chrome.
+- **Font weight:** `400` for body and UI; `600` for section headings in markdown.
+- **Tabular figures:** `font-variant-numeric: tabular-nums` on status counts, durations, and timestamps so digits align when values change.
+
+### Markdown rendering
+
+The markdown content panel renders GFM faithfully with VS Code's Markdown Preview styling:
+- Headings use the foreground text color at increasing sizes (`h1` 1.5em, `h2` 1.3em, `h3` 1.15em), bold, with a bottom border for `h1`/`h2`.
+- Code blocks use `--bg-tertiary` background with syntax highlighting colors matching VS Code's Dark+ theme.
+- Blockquotes get a left border in `--accent` and muted text.
+- Links are rendered in `--accent` with no underline until hover.
+- Tables use `--border` for cell borders with alternating row backgrounds (`--bg-primary` / `--bg-secondary`).
+
+---
+
 ## Tree Node Anatomy
 
 ### Leaf nodes (task files, Actors nodes)

@@ -41,13 +41,13 @@ Connect the studio to ashd's tree update WebSocket and wire live content refresh
 
 ## Unit Tests
 
-- **Patch → section-level re-render.** Mock a WS connection on an active tab. Prime `contentCache` with `"ash/goal/01.md" = "old content"`. Render `<MarkdownViewer>` with that content, resulting in a section with `data-lines="1-10"`. Send a mock WS frame `{ op: "update", path: "ash/goal/01.md", value: "new content" }`. Assert that (a) `contentCache["ash/goal/01.md"]` is now `"new content"`, (b) the `<section data-lines="1-10">` element's rendered HTML updates, and (c) no other `<section>` elements were re-rendered if the document had multiple sections. Guards the targeted re-render path — the key optimization that avoids re-rendering the full concatenated document.
+- **Patch → section-level re-render.** Mock a WS connection on an active tab. Prime `contentCache` with `".ash/goal/01.md" = "old content"`. Render `<MarkdownViewer>` with that content, resulting in a section with `data-lines="1-10"`. Send a mock WS frame `{ op: "update", path: ".ash/goal/01.md", value: "new content" }`. Assert that (a) `contentCache[".ash/goal/01.md"]` is now `"new content"`, (b) the `<section data-lines="1-10">` element's rendered HTML updates, and (c) no other `<section>` elements were re-rendered if the document had multiple sections. Guards the targeted re-render path — the key optimization that avoids re-rendering the full concatenated document.
 
-- **"Working..." cleared by patch.** Set up a tab displaying file `"ash/goal/01.md"` with a section that has the "Working..." overlay active (the grey overlay + spinner from Phase 2 / 02). Send a WS frame `{ op: "update", path: "ash/goal/01.md", value: "new content" }`. Assert that (a) the overlay DOM element is removed, (b) the section body renders "new content", and (c) no "No response from agent" timeout text appears (the patch preempted the 30s timeout). Guards the integration seam between Phase 2 / 02's Working state and this task's patch-driven resolution.
+- **"Working..." cleared by patch.** Set up a tab displaying file `".ash/goal/01.md"` with a section that has the "Working..." overlay active (the grey overlay + spinner from Phase 2 / 02). Send a WS frame `{ op: "update", path: ".ash/goal/01.md", value: "new content" }`. Assert that (a) the overlay DOM element is removed, (b) the section body renders "new content", and (c) no "No response from agent" timeout text appears (the patch preempted the 30s timeout). Guards the integration seam between Phase 2 / 02's Working state and this task's patch-driven resolution.
 
-- **Disconnect → re-fetch full tree, cache cleared, viewer refreshed.** Open a tab with tree loaded and file `"ash/goal/01.md"` cached and displayed. Mock the WS socket to fire a `close` event. Assert the status bar shows "reconnecting...". Mock the WS to fire an `open` event (reconnect). Assert that (a) a `GET /projects/{id}/` REST call was made, (b) `contentCache` no longer contains the `"ash/goal/01.md"` key (cleared on reconnect), (c) a `GET /projects/{id}/file?path=ash/goal/01.md` fetch was triggered for the currently displayed file, and (d) the status bar no longer shows "reconnecting...". Guards the full no-replay reconnect flow — lost patches are not replayed; the complete tree and file are re-pulled.
+- **Disconnect → re-fetch full tree, cache cleared, viewer refreshed.** Open a tab with tree loaded and file `".ash/goal/01.md"` cached and displayed. Mock the WS socket to fire a `close` event. Assert the status bar shows "reconnecting...". Mock the WS to fire an `open` event (reconnect). Assert that (a) a `GET /projects/{id}/` REST call was made, (b) `contentCache` no longer contains the `".ash/goal/01.md"` key (cleared on reconnect), (c) a `GET /projects/{id}/file?path=.ash/goal/01.md` fetch was triggered for the currently displayed file, and (d) the status bar no longer shows "reconnecting...". Guards the full no-replay reconnect flow — lost patches are not replayed; the complete tree and file are re-pulled.
 
-- **Background tab patch is silent.** Create two tabs for the same project (`tabA` active, `tabB` background). Prime both with `contentCache["ash/goal/01.md"] = "old"`. Render `<MarkdownViewer>` in both but with `tabA` visible. Send a WS frame `{ op: "update", path: "ash/goal/01.md", value: "new" }`. Assert that (a) `tabA`'s rendered section body shows "new", (b) `tabB`'s `contentCache["ash/goal/01.md"]` is `"new"` (cache updated), but (c) `tabB`'s DOM did not mutate (no re-render was triggered for the background tab). Guards the per-tab render gate — background tabs should not waste cycles rendering content the user cannot see.
+- **Background tab patch is silent.** Create two tabs for the same project (`tabA` active, `tabB` background). Prime both with `contentCache[".ash/goal/01.md"] = "old"`. Render `<MarkdownViewer>` in both but with `tabA` visible. Send a WS frame `{ op: "update", path: ".ash/goal/01.md", value: "new" }`. Assert that (a) `tabA`'s rendered section body shows "new", (b) `tabB`'s `contentCache[".ash/goal/01.md"]` is `"new"` (cache updated), but (c) `tabB`'s DOM did not mutate (no re-render was triggered for the background tab). Guards the per-tab render gate — background tabs should not waste cycles rendering content the user cannot see.
 
 ## Key Interfaces / Data Structures
 
@@ -58,7 +58,7 @@ Tab = {
   id: string,
   projectPath: string,
   treeRoot: TreeNode | null,
-  activeSelection: string | null,
+  activeSelection: number[] | null,     // breadcrumb to selected node
   expandedPaths: Set<string>,
   wsSocket: WebSocket | null,   // added by this task — one connection per tab
 }
@@ -69,7 +69,7 @@ Tab = {
 ```json
 {
   "op": "update",
-  "path": "ash/goal/01-vision.md",
+  "path": ".ash/goal/01-vision.md",
   "value": "<new file content as UTF-8 string>"
 }
 ```

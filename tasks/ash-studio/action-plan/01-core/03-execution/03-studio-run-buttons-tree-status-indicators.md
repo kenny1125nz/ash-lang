@@ -19,7 +19,7 @@ Add execution controls and live status to the project tree and markdown viewer.
 
 ## Acceptance Criteria
 
-1. **Run button on leaf nodes.** Every action plan leaf node in the project tree renders a "▶" button to its right. Clicking it sends `POST /projects/{id}/run` with payload `{ "task_path": "<node.path>" }` to ashd. While the POST is in flight, the button is replaced by an animated spinner (⟳). On successful POST response (`{ ok: true, data: { task_id } }`), the spinner continues and the node's status icon shows running (⟳). On POST error, the button reappears enabled (with the previous status intact) and the error is surfaced in the status bar.
+1. **Run button on leaf nodes.** Every action plan leaf node in the project tree renders a "▶" button to its right. Clicking it sends `POST /projects/{id}/run` with payload `{ "task_path": "<reconstructed-path>" }` to ashd (path reconstructed by walking the tree from root to the leaf, joining node names with `/`). While the POST is in flight, the button is replaced by an animated spinner (⟳). On successful POST response (`{ ok: true, data: { task_id } }`), the spinner continues and the node's status icon shows running (⟳). On POST error, the button reappears enabled (with the previous status intact) and the error is surfaced in the status bar.
 
 2. **Run all button on branch nodes.** Every action plan branch (container) node renders a "▶ Run all" button to its right. Clicking it iterates over all descendant leaf nodes (depth-first, in tree order) and sends sequential `POST /projects/{id}/run` for each — the next POST fires only after the previous one resolves. The button is disabled (greyed out, not clickable) while any descendant leaf has `status: "running"`. A branch with zero leaf descendants (empty container) still shows the button but it is disabled with no effect on click.
 
@@ -33,7 +33,7 @@ Add execution controls and live status to the project tree and markdown viewer.
 
 ## Unit Tests
 
-- **Run button sends correct POST and transitions UI.** Mock the fetch layer to return `{ ok: true, data: { task_id: "t1" } }`. Render a leaf node with `path: "ash/action-plan/01-task.md"` and `status: undefined`. Assert the "▶" button is present. Simulate click. Assert one fetch call to `/projects/{id}/run` with body `{ task_path: "ash/action-plan/01-task.md" }`. Assert the button is replaced by a spinner and the node's `status` transitions to `"running"` in the store. Then mock the fetch layer to reject. Render a similar leaf, click. Assert the button reappears (enabled) and the tree's status bar shows the error message. Guards the full happy-path and error-recovery UI transitions.
+- **Run button sends correct POST and transitions UI.** Mock the fetch layer to return `{ ok: true, data: { task_id: "t1" } }`. Render a leaf node with `path: ".ash/action-plan/01-task.md"` and `status: undefined`. Assert the "▶" button is present. Simulate click. Assert one fetch call to `/projects/{id}/run` with body `{ task_path: ".ash/action-plan/01-task.md" }`. Assert the button is replaced by a spinner and the node's `status` transitions to `"running"` in the store. Then mock the fetch layer to reject. Render a similar leaf, click. Assert the button reappears (enabled) and the tree's status bar shows the error message. Guards the full happy-path and error-recovery UI transitions.
 
 - **Branch aggregate recomputes correctly for mixed descendants.** Create a fixture branch node with four leaf children: statuses `"passed"`, `"running"`, `"failed"`, `undefined` (pending). Assert the branch renders `[1/4]` with a spinner icon (running is the worst status). Remove the `"running"` child from the fixture (simulating a tree patch that updates the branch). Assert the branch now renders `[1/3]` with a red ✗ icon (failed is now the worst). Remove the `"failed"` child. Assert `[1/2]` with ✓ (all passed). Replace all remaining with `undefined`. Assert `[0/1]` with ○ (all pending). Guards the worst-status priority (running > failed > passed > pending) and count recomputation as tree data changes.
 
@@ -45,14 +45,12 @@ Add execution controls and live status to the project tree and markdown viewer.
 
 ### TreeNode extension
 
-The Phase 1 / 02 `TreeNode` type is extended to carry optional execution metadata on action-plan nodes. The existing `type`, `name`, `path`, `children` fields are unchanged:
+The Phase 1 / 02 `TreeNode` type is extended to carry optional execution metadata on action-plan nodes. The existing `name`, `children` fields are unchanged:
 
 ```
 TreeNode = {
-  type: "container" | "file"
   name: string
-  path: string
-  children?: TreeNode[]
+  children?: TreeNode[]                // present = container, absent = file
   // Added by Phase 3 — present only on action-plan nodes:
   status?: "pending" | "running" | "passed" | "failed"
   last_run?: {
@@ -90,18 +88,18 @@ Hidden (renders `null`) when the selected node has no `last_run`. Calling code i
 POST /projects/{id}/run
 Content-Type: application/json
 
-Request:  { "task_path": "ash/action-plan/01-core/01-task.md" }
-Response: { "ok": true, "data": { "task_id": "550e8400-..." } }
-          { "ok": false, "error": "<message>" }
+Request:  { "task_path": ".ash/action-plan/01-core/01-task.md" }
+Response: { "task_id": "550e8400-..." }
+          { "error": "<message>" }
 ```
 
-The studio sends exactly `task_path` — the path from the `TreeNode.path` field. Agent/model overrides and actor sets are not wired in this task (Phase 5 / 03 will add actor set selection to the run UI). Sequential "Run all" sends one POST per descendant leaf, waiting for each to resolve before firing the next.
+The studio sends exactly `task_path` — reconstructed by walking the tree from root to the leaf, joining node names with `/`. Agent/model overrides and actor sets are not wired in this task (Phase 5 / 03 will add actor set selection to the run UI).
 
 ### Existing component interfaces (unchanged)
 
 These component signatures from Phase 1 continue to work as-is. The tree component renders status icons, run buttons, and aggregate counts by reading the new fields on `TreeNode` — no prop signature changes needed:
 
-- `<ProjectTree root={TreeNode | null} activeSelection={string | null} expandedPaths={Set<string>} onSelect={fn} onToggleExpand={fn} />` — internally renders status UI per the extended TreeNode shape.
+- `<ProjectTree root={TreeNode | null} activeSelection={number[] | null} expandedPaths={Set<string>} onSelect={fn} onToggleExpand={fn} />` — internally renders status UI per the extended TreeNode shape.
 - `<StatusBar projectPath={string | null} runningCount={number} />` — the `runningCount` prop was already a number; Phase 1 always passed 0. This task passes the live count computed from tree data.
 - `<MainContent selectedNode={TreeNode | null} projectPath={string} />` — conditionally renders `<ExecutionBanner>` before `<MarkdownViewer>` when `selectedNode.last_run` exists.
 

@@ -55,6 +55,8 @@ The protocol is split by concern: well-modeled interactions use REST, open-ended
 /projects/{id}/              →  REST: full project tree (GET)
 /projects/{id}/ws            →  WebSocket: JSON patch updates (file changes, execution status)
 /projects/{id}/run           →  REST: execution control (POST — run/cancel/query, rich payload)
+/projects/{id}/instruct      →  REST: dispatch instruction to coding agent (POST)
+/projects/{id}/open          →  REST: open path in OS file manager (POST)
 /projects                     →  REST: open project (POST — path string, returns project tree)
 /ash/{ash-id}/ws             →  WebSocket: raw telemetry forward (on demand, ashd-ash protocol)
 ```
@@ -286,18 +288,18 @@ This structure is the studio's actor library — multiple named sets, organized 
 
 **Designer Notes:**
 
-> When the user clicks "+", a text input box lets them paste a path string (professional users can copy/paste paths easily). The server validates and loads the target path. The target path might not contain expected ash-studio folders and files — the scaffolding is coded logic (a few folders, deterministic) to avoid complexity, kept to minimal footprint so it can be easily replaced in the future. The files live under `ash/` at the project root, not `.ash` — these are important project artifacts that should be visible and expect to be git-tracked, not hidden like common `.xxx` dot-directories.
+> When the user clicks "+", a text input box lets them paste a path string (professional users can copy/paste paths easily). The server validates and loads the target path. The target path might not contain expected ash-studio folders and files — the scaffolding is coded logic (a few folders, deterministic) to avoid complexity, kept to minimal footprint so it can be easily replaced in the future. The files live under `.ash/` at the project root — dot-prefixed to avoid name clashing with actual project/codebase folders. While `.xxx` directories are typically hidden, these are ash-specific artifacts stored alongside the project; they may be git-tracked or gitignored depending on project needs.
 
 **Decision:** Project opening flow:
 
 1. User clicks "+" → a text input collects a filesystem path string from the user (no file dialog, no upload).
 2. Studio sends `POST /projects` with `{ "path": "/home/user/my-project" }` to ashd.
 3. ashd validates the path and loads the project tree. If the path contains expected containers (goal/, design/, etc.), the project opens immediately.
-4. If the path lacks the expected structure, ashd reports back with a prompt. The studio asks the user for confirmation, then ashd creates an `ash/` directory at the project root containing the aspect containers and an initial configuration file.
+4. If the path lacks the expected structure, ashd reports back with a prompt. The studio asks the user for confirmation, then ashd creates a `.ash/` directory at the project root containing the aspect containers and an initial configuration file.
 
 Scaffolding is coded logic within ashd — creating a handful of directories is deterministic and should be instantaneous. The implementation is kept to minimal footprint (a single function, no framework, no abstraction layer) so it can be replaced by an actor-based approach in the future with no refactoring penalty.
 
-The `ash/` naming is deliberate — the files are visible, first-class project artifacts meant to be committed and tracked alongside source code. They are not configuration to hide.
+The `.ash/` naming is deliberate — the dot-prefix prevents clashes with user project folders that might be named `ash`. The artifacts are ash-specific and stored alongside the project; they may be git-tracked or gitignored depending on project preferences.
 
 ---
 

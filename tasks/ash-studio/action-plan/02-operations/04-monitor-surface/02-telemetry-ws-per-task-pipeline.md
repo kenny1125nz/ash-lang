@@ -70,7 +70,7 @@ The body of `TEL:` frames maps to `TelemetryEvent` (`ash/src/telemetry/event.rs:
     "actor": "assess",                 // step name
     "agent": "echo",                  // agent identifier (e.g. "echo:gpt-4")
     "model": "gpt-4",                 // model (optional)
-    "leaf": "ash/action-plan/01-core/01-task.md"  // the task file path
+    "leaf": ".ash/action-plan/01-core/01-task.md"  // the task file path
   }
 }
 
@@ -85,7 +85,7 @@ The body of `TEL:` frames maps to `TelemetryEvent` (`ash/src/telemetry/event.rs:
     "exit_code": 0,
     "stdout": "OK",                   // optional string, may be truncated
     "stderr": null,                   // optional string, may be truncated
-    "leaf": "ash/action-plan/01-core/01-task.md"
+    "leaf": ".ash/action-plan/01-core/01-task.md"
   }
 }
 
@@ -99,7 +99,7 @@ The body of `TEL:` frames maps to `TelemetryEvent` (`ash/src/telemetry/event.rs:
     "agent": "o1",
     "exit_code": 1,
     "stderr": "RuntimeError: ...",
-    "leaf": "ash/action-plan/01-core/01-task.md"
+    "leaf": ".ash/action-plan/01-core/01-task.md"
   }
 }
 ```

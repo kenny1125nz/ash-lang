@@ -46,12 +46,11 @@ Use your judgment. Fix nits that clearly improve the code; skip those that are s
 ## Finalize
 
 - Remove the findings file: delete `${target_dir}/.review-findings/${target_file_name}`. If the `.review-findings/` directory is now empty, delete it too.
-- Commit all staged changes. Use a commit message that references the spec heading:
+- Commit all staged changes. Commit message should cover the overall hanges ,not what you have changed/fixed,
 
 ```
-ash-studio: <spec-heading>
+ash-studio: <target_file_name>
 
-Fixes from review.
 ```
 
 If there are Critical findings you could not resolve, include `[UNRESOLVED]` in the commit body with details.

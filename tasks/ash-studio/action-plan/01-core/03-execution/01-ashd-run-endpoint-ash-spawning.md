@@ -12,18 +12,18 @@ Add the execution endpoint to ashd. Spawns ash instances for task execution.
 
 - `POST /projects/{id}/run` accepts a rich payload with: task path (or container path for actor sets), agent override, model override, actor set name. Determines whether this is a task run or an actor set run from the payload.
 - Spawns an ash instance as a subprocess with appropriate CLI arguments derived from the payload. Captures stdout, stderr, and exit code.
-- Returns `{ "ok": true, "task_id": "t42" }` immediately — execution is asynchronous.
+- Returns `{ "task_id": "t42" }` immediately — execution is asynchronous.
 - The payload schema is modeled based on ash's current CLI interface. Documented as v1 — expected to evolve as the ashd-ash protocol stabilizes.
 
 ## Acceptance Criteria
 
-1. `curl POST /projects/{id}/run -d '{"task_path":"ash/action-plan/01-core/01-task.md"}'` returns `{"ok":true,"data":{"task_id":"<uuid>"}}` immediately (response time under 50ms from receiving the request). The ash process is spawned asynchronously — the HTTP response does not wait for ash to complete.
+1. `curl POST /projects/{id}/run -d '{"task_path":".ash/action-plan/01-core/01-task.md"}'` returns `{"ok":true,"data":{"task_id":"<uuid>"}}` immediately (response time under 50ms from receiving the request). The ash process is spawned asynchronously — the HTTP response does not wait for ash to complete.
 
-2. `curl POST /projects/{id}/run -d '{"task_path":"ash/action-plan/nonexistent.md"}'` returns `{"ok":false,"error":"..."}` — no process is spawned.
+2. `curl POST /projects/{id}/run -d '{"task_path":".ash/action-plan/nonexistent.md"}'` returns `{"ok":false,"error":"..."}` — no process is spawned.
 
-3. `curl POST /projects/{id}/run -d '{"task_path":"ash/action-plan/01-core/01-task.md","agent":"echo","model":"gpt-4"}'` spawns ash with `--agent echo:gpt-4` in its CLI arguments. The spawned ash process is visible in the OS process table with those flags.
+3. `curl POST /projects/{id}/run -d '{"task_path":".ash/action-plan/01-core/01-task.md","agent":"echo","model":"gpt-4"}'` spawns ash with `--agent echo:gpt-4` in its CLI arguments. The spawned ash process is visible in the OS process table with those flags.
 
-4. `curl POST /projects/{id}/run -d '{"container_path":"ash/action-plan/01-core/","actor_set":"planner"}'` spawns ash with the directory path as first positional arg and `--actors <resolved-actor-set-directory>` — the command targets a container (directory) run, not a single file.
+4. `curl POST /projects/{id}/run -d '{"container_path":".ash/action-plan/01-core/","actor_set":"planner"}'` spawns ash with the directory path as first positional arg and `--actors <resolved-actor-set-directory>` — the command targets a container (directory) run, not a single file.
 
 5. Two concurrent POSTs to the same project (simulated with two parallel curl calls) return two different, unique task_ids and spawn two independent ash processes. Killing one does not affect the other.
 
@@ -33,9 +33,9 @@ Add the execution endpoint to ashd. Spawns ash instances for task execution.
 
 - **Agent+model override:** POST with `agent:"my-agent"`, `model:"deep-model"` → ash CLI includes `--agent my-agent:deep-model`. Verifies the `agent:model` colon-joined format matches what ash's main.rs expects at line 347-351.
 
-- **Actor set run with container path:** POST with `container_path` and `actor_set:"quality"` → ash CLI is `ash <absolute-container-path> --actors <project-root>/ash/actors/quality/`. Verifies actor set name resolves to a top-level actors subdirectory. Also verify that omitting `actor_set` while providing `container_path` still spawns ash (directories are valid ash targets) without `--actors`.
+- **Actor set run with container path:** POST with `container_path` and `actor_set:"quality"` → ash CLI is `ash <absolute-container-path> --actors <project-root>/.ash/actors/quality/`. Verifies actor set name resolves to a top-level actors subdirectory. Also verify that omitting `actor_set` while providing `container_path` still spawns ash (directories are valid ash targets) without `--actors`.
 
-- **Path traversal rejection:** POST with `task_path:"../../etc/passwd"` → error response, no process spawned. Verifies the endpoint validates paths are within the project's ash/ directory, matching the same security boundary established in Phase 1 / 01.
+- **Path traversal rejection:** POST with `task_path:"../../etc/passwd"` → error response, no process spawned. Verifies the endpoint validates paths are within the project's .ash/ directory, matching the same security boundary established in Phase 1 / 01.
 
 ## Key Interfaces / Data Structures
 
@@ -46,35 +46,31 @@ This endpoint is consumed by task 03 (studio run buttons) and its task_id is use
 ```jsonc
 {
   // Exactly one of task_path or container_path required:
-  "task_path": "ash/action-plan/01-core/01-task.md",  // relative to project root
-  "container_path": "ash/action-plan/01-core/",        // relative to project root
+  "task_path": ".ash/action-plan/01-core/01-task.md",  // relative to project root
+  "container_path": ".ash/action-plan/01-core/",        // relative to project root
 
   // All optional:
   "agent": "echo",           // defaults to ash default (no flag passed)
   "model": "gpt-4",          // omitted if agent not set; else paired as --agent agent:model
-  "actor_set": "planner",    // resolves to ash/actors/planner/ under project root; passed as --actors <path>
+  "actor_set": "planner",    // resolves to .ash/actors/planner/ under project root; passed as --actors <path>
 }
 ```
 
 The payload schema is v1 — it mirrors ash's current CLI surface (`ash/src/main.rs:326-362`). `task_path` triggers a single-file ash run; `container_path` triggers a directory (tree) run. When both are absent or both present, the request is rejected.
 
-**Response** (success):
+**Response** (success, HTTP 200):
 
 ```jsonc
 {
-  "ok": true,
-  "data": {
-    "task_id": "550e8400-e29b-41d4-a716-446655440000"  // UUID v4
-  }
+  "task_id": "550e8400-e29b-41d4-a716-446655440000"  // UUID v4
 }
 ```
 
-**Response** (error):
+**Response** (error, HTTP 400):
 
 ```jsonc
 {
-  "ok": false,
-  "error": "task_path does not exist: ash/action-plan/nonexistent.md"
+  "error": "task_path does not exist: .ash/action-plan/nonexistent.md"
 }
 ```
 
@@ -112,6 +108,6 @@ The payload schema is v1 — it mirrors ash's current CLI surface (`ash/src/main
 | `task_path` | First positional arg = absolute path to the task file |
 | `container_path` | First positional arg = absolute path to the container directory |
 | `agent` + `model` | `--agent <agent>:<model>` (colon-joined, one flag) |
-| `actor_set` | `--actors <project-root>/ash/actors/<actor_set>/` |
+| `actor_set` | `--actors <project-root>/.ash/actors/<actor_set>/` |
 
 The spawned ash process has its stdout and stderr captured (piped). The child process handle is stored for downstream status tracking (02).

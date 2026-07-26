@@ -12,7 +12,7 @@ Track execution state in ashd so it survives restarts and can be served to the s
 
 - In-process state store mapping task_id → { status, started_at, finished_at, exit_code, stdout, stderr, actor_results }.
 - Status lifecycle: pending → running → passed | failed. Actor results populated as telemetry arrives (`02-operations` detail).
-- Persistence: write state to a flat JSON file within the project's `ash/` directory. Read on ashd startup. Deliberately simple — embedded DB can replace it later. File is a runtime artifact, gitignored within `ash/`.
+- Persistence: write state to a flat JSON file within the project's `.ash/` directory. Read on ashd startup. Deliberately simple — embedded DB can replace it later. File is a runtime artifact, gitignored within `.ash/`.
 - State included in `GET /projects/{id}` tree response: each action plan leaf carries its current status and last-run metadata.
 
 ## Tests
@@ -35,7 +35,7 @@ Track execution state in ashd so it survives restarts and can be served to the s
 
 - **State machine lifecycle:** spawn a task via POST /run, poll GET /projects/{id} every 100ms with a timeout of 10s. Assert the leaf transitions through pending → running → passed (or failed, for a deliberately-failing task). Guards that the status lifecycle advances correctly through all states and is observable via the tree endpoint.
 
-- **Survival across restart with stdout/stderr capture:** run a task that prints identifiable output to both stdout and stderr, wait for completion, kill ashd. Restart ashd. `GET /projects/{id}` — assert the leaf carries `"status": "passed"` with `last_run` populated (task_id, started_at, finished_at, exit_code all present and correct). Verify that the persisted state file retained stdout and stderr contents across restart (read the `ash/` state file directly — stdout and stderr are not part of the tree response). Guards the full serialize→persist→deserialize roundtrip with all ExecutionState fields.
+- **Survival across restart with stdout/stderr capture:** run a task that prints identifiable output to both stdout and stderr, wait for completion, kill ashd. Restart ashd. `GET /projects/{id}` — assert the leaf carries `"status": "passed"` with `last_run` populated (task_id, started_at, finished_at, exit_code all present and correct). Verify that the persisted state file retained stdout and stderr contents across restart (read the `.ash/` state file directly — stdout and stderr are not part of the tree response). Guards the full serialize→persist→deserialize roundtrip with all ExecutionState fields.
 
 - **Empty state on clean project:** call GET /projects/{id} on a project that has never had a task executed. Assert that no action-plan leaf node has a `status` field in the response. Guards that the state store starts empty and does not inject default status into the tree.
 
@@ -56,16 +56,15 @@ actor_results: Vec<ActorResult>  // stub for Phase 4; always empty in this task
 
 ### Persistence format
 
-A flat JSON file written to `ash/` within the project directory. The file is a JSON object keyed by `task_id`, mapping to the serialized ExecutionState record. The filename is deliberately simple — a single flat file, no directory structure. This file is a runtime artifact and must be gitignored (add an entry in `ash/.gitignore`).
+A flat JSON file written to `.ash/` within the project directory. The file is a JSON object keyed by `task_id`, mapping to the serialized ExecutionState record. The filename is deliberately simple — a single flat file, no directory structure. This file is a runtime artifact and must be gitignored (add an entry in `.ash/.gitignore`).
 
 ### Tree response augmentation
 
-The `GET /projects/{id}` response (defined in Phase 1 / 01) is extended so each action-plan **leaf** node carries optional status metadata alongside its existing `name`/`type` fields:
+The `GET /projects/{id}` response (defined in Phase 1 / 01) is extended so each action-plan **leaf** node carries optional status metadata alongside its existing `name`/`path` fields:
 
 ```jsonc
 {
   "name": "01-task.md",
-  "type": "file",
   "status": "passed",                    // omitted when no run history; one of: pending | running | passed | failed
   "last_run": {                          // omitted when no run history
     "task_id": "550e8400-...",
@@ -103,6 +102,6 @@ Non-action-plan nodes (Goal, Design, Master plan files, Quality, Actors) are una
 
 **Specific context:**
 - Depends on 01 (task spawning). Testable without studio.
-- State file is written to `ash/` directory within the project — gitignored as a runtime artifact.
+- State file is written to `.ash/` directory within the project — gitignored as a runtime artifact.
 - Status is embedded in the tree response from `GET /projects/{id}` so the studio doesn't need a separate status endpoint.
 - Actor results are a stub for `02-operations`.

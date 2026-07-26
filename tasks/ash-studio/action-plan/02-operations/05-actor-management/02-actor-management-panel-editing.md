@@ -22,11 +22,11 @@ Build the actor management panel with a flat actor list, assignment UI, and per-
 
 3. **Clicking an actor row opens markdown editing.** Selecting a row in the actor list sets `activeSelection` in the store to that actor's markdown file path and renders the `<MarkdownViewer>` for that file — the exact same viewer and cooperative editing flow from Phase 1 / 03 (markdown viewer) and Phase 2 / 02 (floating instruction box, dispatch stub). The panel's actor list is replaced by the markdown view. A "Back to actor list" control (breadcrumb or toolbar button) returns to the list view. The cooperative editing dispatch stub sends `{ filePath, lineRange, instruction }` — the actor file is edited just like any other markdown file, through the same coding-agent-writes-to-disk flow.
 
- 4. **Assignment multi-select dropdown per row.** Each actor row has a multi-select dropdown that shows the five aspect containers (Goal, Design, Master-plan, Action-plan, Quality) as checkable items. Previously assigned containers are pre-checked. Checking or unchecking a container writes the full actor-to-containers mapping to the assignment placeholder file (a JSON file at `ash/.assignments.json` or equivalent path served by ashd's `GET /projects/{id}/assignments`). The assignment data shape matches `AssignmentMap` (see Key Interfaces): a record keyed by ashd-relative actor path, with string-array values of assigned container names. If the placeholder file does not yet exist or cannot be written, the UI reflects the pending state locally and shows an inline warning — no data is lost if the write fails, but the assignment does not persist across sessions until the ashd endpoint (Phase 5 / 03) is operational. [GAP: 03-ashd-actor-discovery-assignment-support] Task 03 only defines `GET /projects/{id}/assignments` (read); a corresponding write endpoint (e.g. `POST` or `PUT`) is needed for the placeholder-file writes described here. Until that write endpoint exists, writes are attempted but expected to fail gracefully per the inline-warning behavior described here.
+ 4. **Assignment multi-select dropdown per row.** Each actor row has a multi-select dropdown that shows the five aspect containers (Goal, Design, Master-plan, Action-plan, Quality) as checkable items. Previously assigned containers are pre-checked. Checking or unchecking a container writes the full actor-to-containers mapping to the assignment placeholder file (a JSON file at `.ash/.assignments.json` or equivalent path served by ashd's `GET /projects/{id}/assignments`). The assignment data shape matches `AssignmentMap` (see Key Interfaces): a record keyed by ashd-relative actor path, with string-array values of assigned container names. If the placeholder file does not yet exist or cannot be written, the UI reflects the pending state locally and shows an inline warning — no data is lost if the write fails, but the assignment does not persist across sessions until the ashd endpoint (Phase 5 / 03) is operational. [GAP: 03-ashd-actor-discovery-assignment-support] Task 03 only defines `GET /projects/{id}/assignments` (read); a corresponding write endpoint (e.g. `POST` or `PUT`) is needed for the placeholder-file writes described here. Until that write endpoint exists, writes are attempted but expected to fail gracefully per the inline-warning behavior described here.
 
 5. **Add/remove toolbar.** The panel toolbar has an "Add actor" button and a "Remove" button. "Add actor" opens a lightweight form: actor name, destination set/sub-set path (chosen from existing sets), and an optional agent/model presets. On submit, the toolbar stubs the creation via `console.log` with a payload shape `{ name, setPath, agent?, model? }` and appends a temporary row to the list (marked as unsaved). The actual file creation on disk is a placeholder until ashd exposes a write endpoint — the temporary row is removed on page unload or project close. "Remove" deletes the currently selected actor row's temporary entry; actual file deletion follows the same stub pattern.
 
-6. **Per-container `actors/` override sub-nodes.** When the project tree includes inline `actors/` directories inside aspect containers (e.g. `ash/goal/actors/01-review.md`), those directories render as expandable sub-nodes under their parent container, using the same `<ProjectTree>` recursive rendering. The sub-nodes are titled `Actors` (mirroring the top-level naming) and contain the same set → sub-set → file hierarchy. These override nodes are informational only at this stage — they render as standard tree nodes with no special override badge or warning. Override semantics (replace vs. supplement) are not implemented.
+6. **Per-container `actors/` override sub-nodes.** When the project tree includes inline `actors/` directories inside aspect containers (e.g. `.ash/goal/actors/01-review.md`), those directories render as expandable sub-nodes under their parent container, using the same `<ProjectTree>` recursive rendering. The sub-nodes are titled `Actors` (mirroring the top-level naming) and contain the same set → sub-set → file hierarchy. These override nodes are informational only at this stage — they render as standard tree nodes with no special override badge or warning. Override semantics (replace vs. supplement) are not implemented.
 
 ## Unit Tests
 
@@ -44,7 +44,7 @@ Build the actor management panel with a flat actor list, assignment UI, and per-
 
 ```tsx
 <ActorManagementPanel
-  actorsNode={TreeNode}          // the top-level Actors container node (type: "container", name: "Actors")
+  actorsNode={TreeNode}          // the top-level Actors container node (name: "Actors")
   onSelectActor={(path: string) => void}  // called when an actor row is clicked; sets activeSelection
   onBack={() => void}            // called when "Back to actor list" is clicked; returns to list view
   assignmentData={AssignmentMap | null}  // current assignment mapping, or null if not yet loaded
@@ -57,7 +57,7 @@ The component internally fetches actor file metadata (from the tree's `metadata`
 
 ### Assignment placeholder file shape
 
-Written to `ash/.assignments.json` and served (once task 03 is complete) via `GET /projects/{id}/assignments`:
+Written to `.ash/.assignments.json` and served (once task 03 is complete) via `GET /projects/{id}/assignments`:
 
 ```ts
 AssignmentMap = {
@@ -71,8 +71,8 @@ The placeholder file is a flat JSON object. It is read on panel mount (if the fi
 
 The per-container `actors/` override directory follows the same `TreeNode` structure as the top-level Actors container. No new types. The existing tree renderer from Phase 1 / 02 handles recursive rendering. The override node naming convention:
 
-- Override container name: `"Actors"` (same display name as the top-level node, distinguished by path — e.g. `ash/design/actors` vs. `ash/actors`)
-- Override node path: `"ash/<container>/actors"` (e.g. `ash/design/actors`)
+- Override container name: `"Actors"` (same display name as the top-level node, distinguished by path — e.g. `.ash/design/actors` vs. `ash/actors`)
+- Override node path: `"ash/<container>/actors"` (e.g. `.ash/design/actors`)
 
 The ordering in the tree: the override `Actors` sub-node appears as the last child of its parent container (after all numbered markdown files), consistent with the canonical container order's placement of Actors after Quality.
 
@@ -82,7 +82,7 @@ The ordering in the tree: the override `Actors` sub-node appears as the last chi
 - **ashd assignment config endpoint** (`GET /projects/{id}/assignments`) — Phase 5 / 03. This task reads the placeholder file directly (if accessible) and stubs writes. Full integration with the ashd-served endpoint is deferred to 03.
 - **ashd file creation/deletion endpoints** — not yet planned. The add/remove toolbar is a UI stub that logs payloads via `console.log`. Actual file operations on disk require a future ashd endpoint. The temporary UI state (rows marked as unsaved) does not survive page unload.
 - **Override semantics** (whether per-container `actors/` replaces or supplements the global assignment) — unresolved known unknown, documented in the master plan. Per-container overrides are rendered as informational tree nodes only.
-- **Actor assignment config format** — the placeholder file at `ash/.assignments.json` being the final storage location; the design doc explicitly marks assignment config format as TBD.
+- **Actor assignment config format** — the placeholder file at `.ash/.assignments.json` being the final storage location; the design doc explicitly marks assignment config format as TBD.
 - **Markdown viewer** (section parsing, rendering, selection, floating instruction box, dispatch stub) — Phase 1 / 03 (markdown viewer) and Phase 2 / 02 (cooperative editing UI). Reused as-is.
 - **Main content routing** (the switch/router that selects view based on node type, content loading, caching, error boundaries) — Phase 1 / 04 (tree ↔ viewer integration). This task adds a new case to the existing router for the Actors node type; the router infrastructure itself is unchanged.
 - **Actors tree node** (rendering the `actors/` directory as a top-level tree node with sets, sub-sets, and actor leaves) — Phase 5 / 01 (actors tree + actor set structure). This task consumes that tree structure as input.
@@ -108,7 +108,7 @@ The ordering in the tree: the override `Actors` sub-node appears as the last chi
 ```ts
 ActorRow = {
   name: string;                   // file stem without number prefix (e.g. "validate")
-  path: string;                   // ashd-relative path (e.g. "actors/planner/master_planning/01-validate.md")
+  path: string;                   // reconstructed path by walking tree (e.g. "actors/planner/master_planning/01-validate.md")
   setPath: string;                // parent set path (e.g. "planner/master_planning")
   agent: string | null;           // from node.metadata.agent, or null
   model: string | null;           // from node.metadata.model, or null
