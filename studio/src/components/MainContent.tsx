@@ -49,28 +49,23 @@ function walkToNode(root: TreeNode, path: number[]): TreeNode | null {
 
 function getFetchPaths(root: TreeNode, selection: number[]): string[] {
   if (selection.length === 0) return [];
-
   let node = root;
   for (const idx of selection) {
     if (!node.children) return [];
     node = node.children[idx];
   }
-
   const dirs: string[] = [];
   let current = root;
   for (let i = 0; i < selection.length; i++) {
     current = current.children![selection[i]];
     dirs.push(toDirName(current.name));
   }
-
   const isFile = !node.children;
-
   if (isFile) {
     const fileName = dirs.pop()!;
     const prefix = dirs.length > 0 ? `.ash/${dirs.join("/")}` : ".ash";
     return [`${prefix}/${fileName}`];
   }
-
   const prefix = `.ash/${dirs.join("/")}`;
   return node.children!
     .filter((child) => !child.children)
@@ -79,6 +74,20 @@ function getFetchPaths(root: TreeNode, selection: number[]): string[] {
 
 function cachePath(projectId: string, path: string): string {
   return `${projectId}::${path}`;
+}
+
+function getSectionPosition(): { top: number; left: number; width: number } | null {
+  const el = document.querySelector(".markdown-section--selected");
+  if (!el) return null;
+  const rect = el.getBoundingClientRect();
+  const viewer = document.querySelector(".markdown-viewer");
+  if (!viewer) return { top: rect.bottom + 4, left: rect.left, width: rect.width };
+  const viewerRect = viewer.getBoundingClientRect();
+  return {
+    top: rect.bottom - viewerRect.top + 4,
+    left: 0,
+    width: viewerRect.width,
+  };
 }
 
 interface InstructionPayload {
@@ -98,8 +107,9 @@ export function MainContent({
   const [selectedSection, setSelectedSection] = useState<SectionNode | null>(null);
   const [showInstructBox, setShowInstructBox] = useState(false);
   const [working, setWorking] = useState(false);
-  const [timedOut, setTimedOut] = useState(false);
+  const [sectionWorking, setSectionWorking] = useState(false);
   const workingKeyRef = useRef(0);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   const selectedNode = treeRoot && selectionPath.length > 0
     ? walkToNode(treeRoot, selectionPath)
@@ -108,7 +118,6 @@ export function MainContent({
   const loadContent = useCallback(
     async (paths: string[]) => {
       const results: string[] = [];
-
       for (const path of paths) {
         const ck = cachePath(projectId, path);
         const cached = store.contentCache[ck];
@@ -116,19 +125,15 @@ export function MainContent({
           results.push(cached);
           continue;
         }
-
         setContentState({ kind: "loading" });
-
         try {
           const url = `${ASHD_ORIGIN}/projects/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(path)}`;
           const res = await fetch(url);
-
           if (!res.ok) {
             const body = await res.json().catch(() => ({ error: res.statusText }));
             setContentState({ kind: "error", message: body.error || "Failed to load file" });
             return;
           }
-
           const text = await res.text();
           store.setContentCache(ck, text);
           store.setAshdConnected(true);
@@ -142,7 +147,6 @@ export function MainContent({
           return;
         }
       }
-
       if (results.length > 0) {
         setContentState({ kind: "content", text: results.join("\n") });
       } else {
@@ -157,23 +161,19 @@ export function MainContent({
       setContentState({ kind: "idle" });
       return;
     }
-
     const key = JSON.stringify(selectionPath);
     if (key === prevKeyRef.current) return;
     prevKeyRef.current = key;
-
     const paths = getFetchPaths(treeRoot, selectionPath);
     if (paths.length === 0) {
       setContentState({ kind: "idle" });
       return;
     }
-
     if (paths.every((p) => store.contentCache[cachePath(projectId, p)])) {
       const text = paths.map((p) => store.contentCache[cachePath(projectId, p)]).join("\n");
       setContentState({ kind: "content", text });
       return;
     }
-
     loadContent(paths);
   }, [treeRoot, selectionPath, loadContent, projectId]);
 
@@ -181,6 +181,8 @@ export function MainContent({
     setSelectedSection(section);
     if (section) {
       setShowInstructBox(true);
+    } else {
+      setShowInstructBox(false);
     }
   }, []);
 
@@ -197,12 +199,16 @@ export function MainContent({
       console.log("instruction dispatch:", payload);
 
       const key = ++workingKeyRef.current;
-      setWorking(true);
-      setTimedOut(false);
+      if (selectedSection) {
+        setSectionWorking(true);
+      } else {
+        setWorking(true);
+      }
 
       setTimeout(() => {
         if (workingKeyRef.current === key) {
-          setTimedOut(true);
+          setWorking(false);
+          setSectionWorking(false);
         }
       }, WORKING_TIMEOUT);
     },
@@ -215,11 +221,14 @@ export function MainContent({
 
   const handleTimeout = useCallback(() => {
     setWorking(false);
+    setSectionWorking(false);
   }, []);
 
   const handleDocInstruct = useCallback(() => {
     setShowInstructBox(true);
   }, []);
+
+  const instructPos = selectedSection ? getSectionPosition() : null;
 
   function computeFilePath(): string {
     if (!treeRoot || selectionPath.length === 0) return "";
@@ -230,29 +239,24 @@ export function MainContent({
   if (!selectedNode) {
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
   }
-
   if (selectionPath.length === 0) {
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
   }
-
   if (selectedNode.children && PLACEHOLDER_CONTAINERS.has(selectedNode.name)) {
     return <div className="main-content"><p className="placeholder-text">{placeholderFor(selectedNode.name)}</p></div>;
   }
-
   if (contentState.kind === "loading") {
     return <div className="main-content main-content--loading"><span className="loading-indicator">Loading...</span></div>;
   }
-
   if (contentState.kind === "error") {
     return <div className="main-content"><p className="content-error">{contentState.message}</p></div>;
   }
-
   if (contentState.kind === "idle") {
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
   }
 
   return (
-    <div className="main-content main-content--viewer">
+    <div className="main-content main-content--viewer" ref={contentRef}>
       <MarkdownErrorBoundary rawContent={contentState.text}>
         <MarkdownViewer
           content={contentState.text}
@@ -260,8 +264,16 @@ export function MainContent({
         />
       </MarkdownErrorBoundary>
 
-      {showInstructBox && (
-        <div className="instruct-box-container">
+      {showInstructBox && instructPos && (
+        <div
+          className="instruct-box-container"
+          style={{
+            position: "absolute",
+            top: `${instructPos.top}px`,
+            left: `${instructPos.left}px`,
+            width: `${instructPos.width}px`,
+          }}
+        >
           <InstructionBox
             onSubmit={handleInstructionSubmit}
             onDismiss={handleInstructionDismiss}
@@ -269,13 +281,19 @@ export function MainContent({
         </div>
       )}
 
-      {!showInstructBox && !selectedSection && !working && (
+      {!showInstructBox && !selectedSection && !working && !sectionWorking && (
         <button className="instruct-button" onClick={handleDocInstruct} title="Instruct (Ctrl+Enter)">
           Instruct
         </button>
       )}
 
-      {working && (
+      {sectionWorking && (
+        <div className="working-overlay-section">
+          <WorkingOverlay timeout={WORKING_TIMEOUT} onTimeout={handleTimeout} />
+        </div>
+      )}
+
+      {working && !sectionWorking && (
         <div className="main-content working-overlay-container">
           <WorkingOverlay timeout={WORKING_TIMEOUT} onTimeout={handleTimeout} />
         </div>

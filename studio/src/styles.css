@@ -557,10 +557,6 @@ body {
 /* Instruction box */
 
 .instruct-box-container {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
   z-index: 20;
 }
 
@@ -618,6 +614,16 @@ body {
 /* Working overlay */
 
 .working-overlay-container {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 30, 30, 0.7);
+  z-index: 25;
+}
+
+.working-overlay-section {
   position: absolute;
   inset: 0;
   display: flex;

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { MarkdownViewer } from "../components/MarkdownViewer";
 import { InstructionBox } from "../components/InstructionBox";
 import { WorkingOverlay } from "../components/WorkingOverlay";
@@ -102,7 +102,7 @@ describe("Instruction flow", () => {
       expect(screen.getByText("Working...")).toBeTruthy();
     });
 
-    it("shows 'No response' after timeout", async () => {
+    it("shows 'No response' after timeout", () => {
       vi.useFakeTimers();
       const onTimeout = vi.fn();
       render(<WorkingOverlay timeout={30000} onTimeout={onTimeout} />);
