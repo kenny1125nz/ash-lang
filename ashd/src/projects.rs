@@ -63,7 +63,6 @@ impl ProjectStore {
     pub fn get(&self, id: &str) -> Option<PathBuf> {
         self.projects.lock().unwrap().get(id).cloned()
     }
-
 }
 
 pub fn derive_project_id(path: &Path) -> String {
@@ -159,13 +158,13 @@ pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
     let root_name = project_root
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "project".to_string());
+        .unwrap_or_else(|| project_root.to_string_lossy().to_string());
     let mut containers = Vec::new();
     for (dir_name, display_name) in CANONICAL_CONTAINERS.iter().zip(CONTAINER_DISPLAY_NAMES.iter())
     {
         let container_path = ash_path.join(dir_name);
         let children = if container_path.is_dir() {
-            list_md_files(&container_path)
+            list_md_files(&container_path)?
         } else {
             Vec::new()
         };
@@ -177,21 +176,19 @@ pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
     })
 }
 
-fn list_md_files(dir: &Path) -> Vec<TreeNode> {
+fn list_md_files(dir: &Path) -> Result<Vec<TreeNode>, String> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .into_iter()
-        .flat_map(|iter| iter.filter_map(|entry| entry.ok()))
+        .map_err(|e| format!("failed to read directory {:?}: {}", dir, e))?
+        .filter_map(|entry| entry.ok())
         .filter(|entry| {
             entry.path().extension().map(|ext| ext == "md").unwrap_or(false)
         })
         .collect();
     entries.sort_by_key(|e| e.file_name());
-    entries
+    Ok(entries
         .iter()
-        .map(|entry| {
-            TreeNode::file(&entry.file_name().to_string_lossy())
-        })
-        .collect()
+        .map(|entry| TreeNode::file(&entry.file_name().to_string_lossy()))
+        .collect())
 }
 
 pub fn read_file_content(project_root: &Path, rel_path: &str) -> Result<String, String> {

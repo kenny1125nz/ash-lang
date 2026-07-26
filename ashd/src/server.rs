@@ -78,7 +78,7 @@ async fn get_file_content(
     match read_file_content(&path, &query.path) {
         Ok(content) => (StatusCode::OK, content).into_response(),
         Err(e) => {
-            if e.contains("path traversal rejected") || e.contains("must be relative") {
+            if e.contains("path traversal rejected") || e.contains("must be relative") || e.contains("not a file") {
                 err_json(StatusCode::BAD_REQUEST, e).into_response()
             } else if e.contains("failed to read file") {
                 err_json(StatusCode::INTERNAL_SERVER_ERROR, e).into_response()
