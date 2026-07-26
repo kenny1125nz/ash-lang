@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { store } from "../store/store";
-import { StoreState } from "../types";
+import { StoreState, TreeNode } from "../types";
 import { TabBar } from "./TabBar";
 import { ProjectTree } from "./ProjectTree";
 import { MainContent } from "./MainContent";
@@ -53,9 +53,11 @@ export function AppShell() {
 
         if (!res.ok) {
           const body = await res.json().catch(() => ({ error: res.statusText }));
+          store.setAshdConnected(false);
           return { ok: false as const, error: body.error || "Request failed" };
         }
 
+        store.setAshdConnected(true);
         const data = await res.json();
 
         if (data.bare_path) {
@@ -65,6 +67,7 @@ export function AppShell() {
         store.addTab(data.id || path, data.tree);
         return { ok: true as const };
       } catch {
+        store.setAshdConnected(false);
         return { ok: false as const, error: "Cannot connect to ashd. Is it running?" };
       }
     },
@@ -75,18 +78,15 @@ export function AppShell() {
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = treeWidth;
-
     const onMouseMove = (ev: MouseEvent) => {
       const delta = ev.clientX - startX;
       const newWidth = Math.max(120, Math.min(600, startWidth + delta));
       setTreeWidth(newWidth);
     };
-
     const onMouseUp = () => {
       document.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mouseup", onMouseUp);
     };
-
     document.addEventListener("mousemove", onMouseMove);
     document.addEventListener("mouseup", onMouseUp);
   }, [treeWidth]);
@@ -95,7 +95,16 @@ export function AppShell() {
 
   let treeEl: React.ReactNode = null;
   let statusPath: string | null = null;
+  let treeRoot: TreeNode | null = null;
+  let selectionPath: number[] = [];
+  let projectId = "";
+
   if (activeTab) {
+    statusPath = activeTab.projectPath;
+    projectId = activeTab.projectPath;
+    treeRoot = activeTab.treeRoot;
+    selectionPath = activeTab.activeSelection || [];
+
     treeEl = (
       <ProjectTree
         root={activeTab.treeRoot}
@@ -105,20 +114,21 @@ export function AppShell() {
         onToggleExpand={(path) => {
           const key = JSON.stringify(path);
           const next = new Set(activeTab.expandedPaths);
-          if (next.has(key)) {
-            next.delete(key);
-          } else {
-            next.add(key);
-          }
+          if (next.has(key)) next.delete(key);
+          else next.add(key);
           store.setExpandedPaths(activeTab.id, next);
         }}
       />
     );
-    statusPath = activeTab.projectPath;
   }
 
   return (
     <div className="app-shell" style={{ "--tree-width": `${treeWidth}px` } as React.CSSProperties}>
+      {!snapshot.ashdConnected && activeTab && (
+        <div className="ashd-unavailable-banner">
+          ashd unavailable — retrying…
+        </div>
+      )}
       <TabBar
         tabs={snapshot.tabs}
         activeTabId={snapshot.activeTabId}
@@ -130,8 +140,17 @@ export function AppShell() {
         {treeEl}
       </div>
       <div className="resize-handle" onMouseDown={handleResizeMouseDown} />
-      <MainContent />
-      <StatusBar projectPath={statusPath} runningCount={0} />
+      <MainContent
+        treeRoot={treeRoot}
+        selectionPath={selectionPath}
+        projectPath={statusPath || ""}
+        projectId={projectId}
+      />
+      <StatusBar
+        projectPath={statusPath}
+        runningCount={0}
+        ashdConnected={snapshot.ashdConnected}
+      />
 
       {showOverlay && (
         <ProjectOpenOverlay

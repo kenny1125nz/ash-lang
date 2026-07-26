@@ -485,3 +485,70 @@ body {
 .markdown-body .task-list-item input[type="checkbox"] {
   margin-right: 6px;
 }
+
+/* Error banner */
+
+.ashd-unavailable-banner {
+  grid-column: 1 / -1;
+  background: #8b0000;
+  color: #ccc;
+  text-align: center;
+  padding: 4px 0;
+  font-size: 12px;
+  z-index: 10;
+}
+
+/* Content states */
+
+.main-content--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loading-indicator {
+  color: var(--fg-muted);
+  font-size: 14px;
+}
+
+.content-error {
+  color: #f44747;
+  font-size: 13px;
+  padding: 16px;
+}
+
+.main-content--viewer {
+  display: block;
+  align-items: initial;
+  justify-content: initial;
+}
+
+/* Render error fallback */
+
+.render-error-fallback {
+  padding: 16px;
+}
+
+.render-error-warning {
+  color: #cca700;
+  font-size: 12px;
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  background: rgba(204, 167, 0, 0.1);
+  border-left: 3px solid #cca700;
+}
+
+.render-error-raw {
+  background: var(--bg-tertiary);
+  padding: 12px;
+  overflow-x: auto;
+  font-family: "Cascadia Code", "Fira Code", "JetBrains Mono", "Consolas", "Courier New", monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.ashd-status {
+  color: var(--fg-muted);
+  font-size: 11px;
+}

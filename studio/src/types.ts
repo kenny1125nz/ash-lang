@@ -14,4 +14,6 @@ export interface Tab {
 export interface StoreState {
   tabs: Tab[];
   activeTabId: string;
+  contentCache: Record<string, string>;
+  ashdConnected: boolean;
 }

@@ -11,7 +11,7 @@ class Store {
   private listeners: Set<Listener> = new Set();
 
   constructor() {
-    this.state = { tabs: [], activeTabId: "" };
+    this.state = { tabs: [], activeTabId: "", contentCache: {}, ashdConnected: true };
   }
 
   getState(): StoreState {
@@ -88,8 +88,25 @@ class Store {
     this.emit();
   }
 
+  setContentCache(path: string, content: string) {
+    this.state = {
+      ...this.state,
+      contentCache: { ...this.state.contentCache, [path]: content },
+    };
+    this.emit();
+  }
+
+  setAshdConnected(connected: boolean) {
+    this.state = { ...this.state, ashdConnected: connected };
+    this.emit();
+  }
+
   get activeTab(): Tab | undefined {
     return this.state.tabs.find((t) => t.id === this.state.activeTabId);
+  }
+
+  get contentCache(): Record<string, string> {
+    return this.state.contentCache;
   }
 }
 

@@ -3,15 +3,17 @@ import { labelFromPath } from "../path-utils";
 interface StatusBarProps {
   projectPath: string | null;
   runningCount: number;
+  ashdConnected: boolean;
 }
 
-export function StatusBar({ projectPath, runningCount }: StatusBarProps) {
+export function StatusBar({ projectPath, runningCount, ashdConnected }: StatusBarProps) {
   return (
     <div className="status-bar">
       <span className="status-bar-left">
         {projectPath ? labelFromPath(projectPath) : ""}
       </span>
       <span className="status-bar-right">
+        <span className="ashd-status">{ashdConnected ? "connected" : "disconnected"}</span>
         <span className="refresh-indicator" title="Last refresh">⟳ —</span>
         <span className="running-count">{runningCount > 0 ? `${runningCount} running` : "0 running"}</span>
       </span>
