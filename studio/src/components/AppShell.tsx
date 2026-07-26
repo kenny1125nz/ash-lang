@@ -201,8 +201,8 @@ export function AppShell() {
   let contextMenuItems: MenuItem[] = [];
   if (menuPos) {
     const isRoot = menuPos.path.length === 0;
-    const isActionPlan = menuPos.node.name === "Action-plan";
     const isLeaf = !menuPos.node.children;
+    const parentName = getParentName(treeRoot, menuPos.path);
     contextMenuItems = [
       { label: "Copy path", action: handleCopyPath },
       { label: "Refresh", action: handleRefresh },
@@ -210,7 +210,7 @@ export function AppShell() {
     if (!isRoot) {
       contextMenuItems.push({ label: "Open in file manager", action: handleOpenInFileManager });
     }
-    if (isLeaf && isActionPlan) {
+    if (isLeaf && parentName === "Action-plan") {
       contextMenuItems.push({ label: "Run", action: () => {}, disabled: true });
     }
     if (!isLeaf && !isRoot) {
@@ -290,4 +290,15 @@ function reconstructPath(root: TreeNode, path: number[]): string {
     parts.push(toDirName(node.name));
   }
   return `.ash/${parts.join("/")}`;
+}
+
+function getParentName(root: TreeNode | null, path: number[]): string | null {
+  if (!root || path.length < 2) return null;
+  const parentPath = path.slice(0, -1);
+  let node = root;
+  for (const idx of parentPath) {
+    if (!node.children) return null;
+    node = node.children[idx];
+  }
+  return node.name;
 }
