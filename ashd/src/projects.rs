@@ -777,6 +777,15 @@ mod tests {
         assert!(master_planning.children.as_ref().unwrap().iter().any(|f| f.name == "01-validate.md"));
         assert!(master_planning.children.as_ref().unwrap().iter().any(|f| f.name == "02-optimize.md"));
 
+        // Files with no frontmatter still carry metadata: {}
+        let assess = brainstorming.children.as_ref().unwrap().iter().find(|f| f.name == "01-assess.md").unwrap();
+        assert!(assess.metadata.is_some(), "actor file should have metadata field");
+        let fm = assess.metadata.as_ref().unwrap();
+        assert!(fm.agent.is_none());
+        assert!(fm.model.is_none());
+        assert!(fm.role.is_none());
+        assert!(fm.read.is_empty());
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
