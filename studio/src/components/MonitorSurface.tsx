@@ -1,7 +1,5 @@
 import { useMemo } from "react";
 import { TreeNode } from "../types";
-import { toDirName } from "../path-utils";
-import { ASHD_ORIGIN } from "../config";
 
 interface MonitorSurfaceProps {
   selectedNode: TreeNode;
@@ -14,32 +12,15 @@ interface MonitorSurfaceProps {
 interface LeafEntry {
   path: number[];
   node: TreeNode;
-  relPath: string;
 }
 
 function collectLeaves(node: TreeNode, path: number[]): LeafEntry[] {
-  if (!node.children) return [{ path, node, relPath: "" }];
+  if (!node.children) return [{ path, node }];
   const result: LeafEntry[] = [];
   for (let i = 0; i < node.children.length; i++) {
     result.push(...collectLeaves(node.children[i], [...path, i]));
   }
   return result;
-}
-
-function buildRelPath(treeRoot: TreeNode, node: TreeNode, path: number[]): string {
-  // Find the action-plan branch path by walking from root
-  // Then compute the relative path from the branch to the leaf
-  const parts: string[] = [];
-  let current = treeRoot;
-  for (let i = 0; i < path.length; i++) {
-    current = current.children![path[i]];
-    if (i < path.length - 1) {
-      parts.push(toDirName(current.name));
-    }
-  }
-  // The last element is the leaf file
-  parts.push(node.name.replace(/\.md$/, ""));
-  return parts.join("/");
 }
 
 function formatDuration(ms: number | null): string {
@@ -130,7 +111,7 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
               { n: counts.pending, icon: "○", label: "pending" },
               { n: counts.passed, icon: "✓", label: "passed" },
             ].filter((x) => x.n > 0).map((x) => (
-              <span key={x.label} className="monitor-count-item">
+              <span key={x.label} className="monitor-count-item" data-status-count={x.label}>
                 <span className="monitor-count-icon">{x.icon}</span>
                 <span>{x.n} {x.label}</span>
               </span>

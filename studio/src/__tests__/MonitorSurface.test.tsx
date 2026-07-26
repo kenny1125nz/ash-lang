@@ -32,6 +32,10 @@ describe("MonitorSurface", () => {
     );
     expect(screen.getByText("01-core")).toBeTruthy();
     expect(screen.getByText("▶ Run all")).toBeTruthy();
+    // Verify count values via data-status-count attributes
+    expect(document.querySelector('[data-status-count="failed"]')?.textContent).toMatch(/1/);
+    expect(document.querySelector('[data-status-count="running"]')?.textContent).toMatch(/1/);
+    expect(document.querySelector('[data-status-count="passed"]')?.textContent).toMatch(/2/);
   });
 
   it("task table sorts failed first, then running/pending, then undefined, then passed, alphabetical within groups", () => {
