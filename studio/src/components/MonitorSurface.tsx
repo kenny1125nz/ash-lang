@@ -1,5 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import { TreeNode } from "../types";
+import { WS_ORIGIN } from "../config";
+import { PipelineView, PipelineStep } from "./PipelineView";
+import { parseTelFrame, applyTelEvent } from "../tel-parser";
 
 interface MonitorSurfaceProps {
   selectedNode: TreeNode;
@@ -46,7 +49,7 @@ function statusPriority(status: string | undefined): number {
   if (status === "failed") return 0;
   if (status === "running" || status === "pending") return 1;
   if (status === undefined) return 2;
-  return 3; // passed
+  return 3;
 }
 
 const STATUS_ICONS: Record<string, string> = {
@@ -65,7 +68,6 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
   const leaves = useMemo(() => collectLeaves(selectedNode, branchPath), [selectedNode]);
 
   const hasRunning = leaves.some((l) => l.node.status === "running" || l.node.status === "pending");
-  const hasRunningOrPending = hasRunning;
 
   const counts = useMemo(() => {
     const c = { passed: 0, failed: 0, running: 0, pending: 0, undefined: 0 };
@@ -94,13 +96,8 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
     }
   };
 
-  const handleRowClick = (path: number[]) => {
-    onSelect(path);
-  };
-
   return (
     <div className="monitor-surface">
-      {/* Summary bar */}
       <div className="monitor-summary">
         <div className="monitor-summary-left">
           <span className="monitor-branch-name">{selectedNode.name}</span>
@@ -119,14 +116,10 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
           </span>
         </div>
         <div className="monitor-summary-actions">
-          <button
-            className="btn btn--small btn--primary"
-            onClick={handleRunAll}
-            disabled={hasRunning}
-          >
+          <button className="btn btn--small btn--primary" onClick={handleRunAll} disabled={hasRunning}>
             ▶ Run all
           </button>
-          {hasRunningOrPending && (
+          {hasRunning && (
             <button className="btn btn--small" disabled title="Cancel not yet implemented">
               Cancel all
             </button>
@@ -134,7 +127,6 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
         </div>
       </div>
 
-      {/* Task table */}
       <table className="monitor-table">
         <thead>
           <tr>
@@ -142,28 +134,99 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
             <th>Status</th>
             <th>Duration</th>
             <th>Timestamp</th>
+            <th />
           </tr>
         </thead>
         <tbody>
           {sorted.length === 0 && (
-            <tr><td colSpan={4} className="monitor-empty">No tasks</td></tr>
+            <tr><td colSpan={5} className="monitor-empty">No tasks</td></tr>
           )}
-          {sorted.map(({ path, node }) => {
-            const lr = node.last_run;
-            const dur = lr?.started_at && lr?.finished_at
-              ? new Date(lr.finished_at).getTime() - new Date(lr.started_at).getTime()
-              : null;
-            return (
-              <tr key={path.join("-")} className="monitor-row" onClick={() => handleRowClick(path)}>
-                <td className="monitor-task-name">{node.name.replace(/\.md$/, "")}</td>
-                <td><span className="monitor-status-icon">{statusIcon(node.status)}</span></td>
-                <td className="monitor-duration">{formatDuration(dur)}</td>
-                <td className="monitor-timestamp">{formatTimestamp(lr?.finished_at || lr?.started_at)}</td>
-              </tr>
-            );
-          })}
+          {sorted.map(({ path, node }) => (
+            <ExpandableTaskRow key={path.join("-")} path={path} node={node} onSelect={onSelect} projectPath={projectPath} />
+          ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+function ExpandableTaskRow({ path, node, onSelect, projectPath }: {
+  path: number[];
+  node: TreeNode;
+  onSelect: (path: number[]) => void;
+  projectPath: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [steps, setSteps] = useState<PipelineStep[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
+
+  const isRunning = node.status === "running";
+  const taskId = node.last_run?.task_id;
+
+  useEffect(() => {
+    if (expanded && isRunning && taskId && !wsRef.current) {
+      const url = `${WS_ORIGIN}/ash/${encodeURIComponent(taskId)}/ws`;
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onmessage = (event) => {
+        const parsed = parseTelFrame(event.data);
+        if (parsed) {
+          setSteps((prev) => applyTelEvent(prev, parsed));
+        }
+      };
+
+      ws.onclose = () => {
+        wsRef.current = null;
+      };
+    }
+
+    return () => {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [expanded, isRunning, taskId]);
+
+  // Close WS when task completes (not running anymore)
+  useEffect(() => {
+    if (!isRunning && wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+  }, [isRunning]);
+
+  const lr = node.last_run;
+  const dur = lr?.started_at && lr?.finished_at
+    ? new Date(lr.finished_at).getTime() - new Date(lr.started_at).getTime()
+    : null;
+
+  return (
+    <>
+      <tr className="monitor-row" onClick={() => onSelect(path)}>
+        <td className="monitor-task-name">{node.name.replace(/\.md$/, "")}</td>
+        <td><span className="monitor-status-icon">{statusIcon(node.status)}</span></td>
+        <td className="monitor-duration">{formatDuration(dur)}</td>
+        <td className="monitor-timestamp">{formatTimestamp(lr?.finished_at || lr?.started_at)}</td>
+        <td>
+          {isRunning && (
+            <button
+              className="btn btn--small"
+              onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
+            >
+              {expanded ? "−" : "+"}
+            </button>
+          )}
+        </td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td colSpan={5} className="monitor-pipeline-cell">
+            <PipelineView steps={steps} />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

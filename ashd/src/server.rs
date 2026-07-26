@@ -34,6 +34,7 @@ pub struct AppState {
     pub project_watcher: Arc<ProjectWatcherManager>,
     pub process_registry: Arc<ProcessRegistry>,
     pub execution_store: Arc<ExecutionStore>,
+    pub telemetry_tx: tokio::sync::broadcast::Sender<String>,
 }
 
 #[derive(Deserialize)]
@@ -555,27 +556,58 @@ async fn run_handler(
 }
 
 async fn ash_ws_handler(
+    State(state): State<AppState>,
     Path(ash_id): Path<String>,
     req: Request,
 ) -> Response {
+    let ws_key = req
+        .headers()
+        .get("sec-websocket-key")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+
     let upgrade = req.extensions().get::<hyper::upgrade::OnUpgrade>().cloned();
 
-    match upgrade {
-        Some(on_upgrade) => {
+    match (upgrade, ws_key) {
+        (Some(on_upgrade), Some(key)) => {
+            let accept = compute_ws_accept(&key);
             let aid = ash_id.clone();
+            let mut rx = state.telemetry_tx.subscribe();
+
             tokio::spawn(async move {
                 match on_upgrade.await {
                     Ok(upgraded) => {
                         let io = TokioIo::new(upgraded);
                         let ws_stream: WebSocketStream<TokioIo<hyper::upgrade::Upgraded>> =
                             WebSocketStream::from_raw_socket(io, Role::Server, None).await;
-                        let (mut _sender, mut receiver) = ws_stream.split();
+                        let (mut sender, mut receiver) = ws_stream.split();
+
+                        // Forward telemetry frames to the client
+                        let send_task = tokio::spawn(async move {
+                            loop {
+                                match rx.recv().await {
+                                    Ok(msg) => {
+                                        if let Err(e) = sender
+                                            .send(tokio_tungstenite::tungstenite::Message::Text(msg.into()))
+                                            .await
+                                        {
+                                            log::debug!("telemetry ws send error: {}", e);
+                                            break;
+                                        }
+                                    }
+                                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                                    Err(broadcast::error::RecvError::Closed) => break,
+                                }
+                            }
+                        });
+
                         while let Some(msg) = receiver.next().await {
                             match msg {
                                 Ok(tokio_tungstenite::tungstenite::Message::Close(_)) => break,
                                 _ => {}
                             }
                         }
+                        send_task.abort();
                     }
                     Err(e) => {
                         log::error!("ash ws upgrade failed for {}: {}", aid, e);
@@ -587,10 +619,11 @@ async fn ash_ws_handler(
                 .status(101)
                 .header("Upgrade", "websocket")
                 .header("Connection", "Upgrade")
+                .header("Sec-WebSocket-Accept", &accept)
                 .body(axum::body::Body::empty())
                 .unwrap()
         }
-        None => {
+        _ => {
             (StatusCode::BAD_REQUEST, "not a websocket upgrade request").into_response()
         }
     }
@@ -903,6 +936,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = InstructPayload {
@@ -934,6 +968,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = InstructPayload {
@@ -966,6 +1001,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = InstructPayload {
@@ -998,6 +1034,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = InstructPayload {
@@ -1030,6 +1067,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = InstructPayload {
@@ -1062,6 +1100,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = OpenProjectPayload { path: ".ash/goal/f.md".into() };
@@ -1089,6 +1128,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = OpenProjectPayload { path: "../outside.md".into() };
@@ -1116,6 +1156,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = RunPayload {
@@ -1150,6 +1191,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = RunPayload {
@@ -1184,6 +1226,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = RunPayload {
@@ -1219,6 +1262,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: reg,
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = RunPayload {
@@ -1254,6 +1298,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: reg,
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = RunPayload {
@@ -1289,6 +1334,7 @@ mod tests {
             project_watcher: watcher,
             process_registry: reg.clone(),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         let payload = RunPayload {
@@ -1355,6 +1401,7 @@ mod tests {
             project_watcher: ProjectWatcherManager::new(),
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: exec_store.clone(),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
 
         // Simulate lifecycle: pending → running → passed

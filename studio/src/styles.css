@@ -876,6 +876,10 @@ body {
   padding: 24px 0;
 }
 
+.monitor-pipeline-cell {
+  padding: 0 !important;
+}
+
 /* Pipeline view */
 
 .pipeline-view {

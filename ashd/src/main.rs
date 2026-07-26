@@ -94,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
             project_watcher,
             process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
             execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
         };
         let handle = tokio::spawn(async move {
             if let Err(e) = crate::server::start_http_server(&http_listen, app_state).await {
