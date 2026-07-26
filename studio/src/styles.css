@@ -31,7 +31,7 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 260px 4px 1fr;
+  grid-template-columns: var(--tree-width, 260px) 4px 1fr;
   grid-template-rows: 35px 1fr 22px;
   grid-template-areas:
     "tabbar   tabbar   tabbar"
@@ -121,6 +121,12 @@ body {
   background: var(--border);
   cursor: col-resize;
   width: 4px;
+  user-select: none;
+}
+
+.resize-handle--active,
+.resize-handle:hover {
+  background: var(--accent);
 }
 
 .resize-handle:hover {
@@ -158,6 +164,17 @@ body {
 
 .status-bar-right {
   text-align: right;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.refresh-indicator {
+  color: var(--fg-muted);
+}
+
+.running-count {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Tree styles */

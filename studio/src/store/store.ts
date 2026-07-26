@@ -3,7 +3,7 @@ import { Tab, TreeNode, StoreState } from "../types";
 type Listener = () => void;
 
 function generateId(): string {
-  return Math.random().toString(36).substring(2, 10);
+  return crypto.randomUUID();
 }
 
 class Store {

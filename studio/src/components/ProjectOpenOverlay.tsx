@@ -1,7 +1,13 @@
 import { useState, useRef, useEffect } from "react";
 
+interface OpenResult {
+  ok: boolean;
+  error?: string;
+  barePath?: boolean;
+}
+
 interface ProjectOpenOverlayProps {
-  onOpen: (path: string) => Promise<{ ok: boolean; error?: string }>;
+  onOpen: (path: string) => Promise<OpenResult>;
   onClose: () => void;
   onConfirmBarePath: (path: string) => void;
 }
@@ -9,6 +15,7 @@ interface ProjectOpenOverlayProps {
 export function ProjectOpenOverlay({
   onOpen,
   onClose,
+  onConfirmBarePath,
 }: ProjectOpenOverlayProps) {
   const [path, setPath] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +33,11 @@ export function ProjectOpenOverlay({
 
     const result = await onOpen(path.trim());
     setLoading(false);
+
+    if (result.barePath) {
+      onConfirmBarePath(path.trim());
+      return;
+    }
 
     if (result.ok) {
       onClose();

@@ -1,4 +1,5 @@
 import { Tab } from "../types";
+import { labelFromPath } from "../path-utils";
 
 interface TabBarProps {
   tabs: Tab[];
@@ -37,9 +38,4 @@ export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onNewProjec
       </button>
     </div>
   );
-}
-
-function labelFromPath(path: string): string {
-  const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
-  return parts[parts.length - 1] || path;
 }

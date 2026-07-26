@@ -1,18 +1,25 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { store } from "../store/store";
-import { StoreState, TreeNode } from "../types";
+import { StoreState } from "../types";
 import { TabBar } from "./TabBar";
 import { ProjectTree } from "./ProjectTree";
 import { MainContent } from "./MainContent";
 import { StatusBar } from "./StatusBar";
 import { ProjectOpenOverlay } from "./ProjectOpenOverlay";
 import { ConfirmationDialog } from "./ConfirmationDialog";
+import { ASHD_ORIGIN } from "../config";
+
+interface OpenResult {
+  ok: boolean;
+  error?: string;
+  barePath?: boolean;
+}
 
 export function AppShell() {
   const [snapshot, setSnapshot] = useState<StoreState>(store.getState());
   const [showOverlay, setShowOverlay] = useState(false);
   const [confirmBarePath, setConfirmBarePath] = useState<string | null>(null);
-  const treeRef = useRef<HTMLDivElement>(null);
+  const [treeWidth, setTreeWidth] = useState(260);
 
   useEffect(() => {
     const unsub = store.subscribe(() => setSnapshot(store.getState()));
@@ -36,9 +43,9 @@ export function AppShell() {
   }, []);
 
   const handleOpenProject = useCallback(
-    async (path: string) => {
+    async (path: string): Promise<OpenResult> => {
       try {
-        const res = await fetch("http://localhost:9878/projects", {
+        const res = await fetch(`${ASHD_ORIGIN}/projects`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path }),
@@ -51,6 +58,10 @@ export function AppShell() {
 
         const data = await res.json();
 
+        if (data.bare_path) {
+          return { ok: true, barePath: true };
+        }
+
         store.addTab(data.id || path, data.tree);
         return { ok: true as const };
       } catch {
@@ -59,6 +70,26 @@ export function AppShell() {
     },
     []
   );
+
+  const handleResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = treeWidth;
+
+    const onMouseMove = (ev: MouseEvent) => {
+      const delta = ev.clientX - startX;
+      const newWidth = Math.max(120, Math.min(600, startWidth + delta));
+      setTreeWidth(newWidth);
+    };
+
+    const onMouseUp = () => {
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseup", onMouseUp);
+    };
+
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mouseup", onMouseUp);
+  }, [treeWidth]);
 
   const activeTab = snapshot.tabs.find((t) => t.id === snapshot.activeTabId);
 
@@ -87,7 +118,7 @@ export function AppShell() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={{ "--tree-width": `${treeWidth}px` } as React.CSSProperties}>
       <TabBar
         tabs={snapshot.tabs}
         activeTabId={snapshot.activeTabId}
@@ -95,10 +126,10 @@ export function AppShell() {
         onCloseTab={handleCloseTab}
         onNewProject={handleNewProject}
       />
-      <div className="tree-panel" ref={treeRef}>
+      <div className="tree-panel">
         {treeEl}
       </div>
-      <div className="resize-handle" />
+      <div className="resize-handle" onMouseDown={handleResizeMouseDown} />
       <MainContent />
       <StatusBar projectPath={statusPath} runningCount={0} />
 
@@ -106,7 +137,10 @@ export function AppShell() {
         <ProjectOpenOverlay
           onOpen={handleOpenProject}
           onClose={handleOverlayClose}
-          onConfirmBarePath={(path) => setConfirmBarePath(path)}
+          onConfirmBarePath={(path) => {
+            setConfirmBarePath(path);
+            setShowOverlay(false);
+          }}
         />
       )}
 
