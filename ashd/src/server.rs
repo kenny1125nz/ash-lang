@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::protocol::Role;
 use tokio_tungstenite::WebSocketStream;
 use tower_http::services::ServeDir;
 
-use crate::execution_state::{load_execution_store, save_execution_store, ExecutionState, ExecutionStore};
+use crate::execution_state::{save_execution_store, ExecutionState, ExecutionStore};
 use crate::project_watcher::ProjectWatcherManager;
 use crate::projects::{
     annotate_tree, build_tree, derive_project_id, read_file_content, save_project_to_file,
@@ -92,8 +92,7 @@ async fn get_project_tree(
     };
     match build_tree(&path) {
         Ok(mut tree) => {
-            let store = load_execution_store(&path);
-            annotate_tree(&mut tree, "", &store);
+            annotate_tree(&mut tree, "", &state.execution_store);
             Json(tree).into_response()
         }
         Err(e) => err_json(StatusCode::NOT_FOUND, e).into_response(),
@@ -1270,6 +1269,101 @@ mod tests {
             }
         }
         check(&tree, "");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_lifecycle_via_execution_store() {
+        let tmp = std::env::temp_dir().join("ashd-test-lifecycle");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("action-plan")).unwrap();
+        std::fs::write(tmp.join(".ash").join("action-plan").join("01-task.md"), "# t").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+
+        let exec_store = Arc::new(crate::execution_state::ExecutionStore::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: ProjectWatcherManager::new(),
+            process_registry: Arc::new(crate::registry::ProcessRegistry::new()),
+            execution_store: exec_store.clone(),
+        };
+
+        // Simulate lifecycle: pending → running → passed
+        let mut s = crate::execution_state::ExecutionState::new("t1".into(), ".ash/action-plan/01-task.md".into());
+        s.status = "pending".into();
+        exec_store.set(s);
+
+        // Check tree shows pending
+        let mut tree = crate::projects::build_tree(&tmp).unwrap();
+        crate::projects::annotate_tree(&mut tree, "", &exec_store);
+        fn find_status(tree: &crate::projects::TreeNode, container: &str) -> Option<String> {
+            if tree.children.is_some() {
+                for child in tree.children.as_ref().unwrap() {
+                    let name = tree.name.clone();
+                    if let Some(s) = find_status(child, &name) {
+                        return Some(s);
+                    }
+                }
+                None
+            } else if container == "Action-plan" {
+                tree.status.clone()
+            } else {
+                None
+            }
+        }
+        assert_eq!(find_status(&tree, "").as_deref(), Some("pending"));
+
+        // Update to running
+        let mut s = exec_store.get("t1").unwrap();
+        s.status = "running".into();
+        s.started_at = Some(chrono::Utc::now());
+        exec_store.set(s);
+
+        let mut tree = crate::projects::build_tree(&tmp).unwrap();
+        crate::projects::annotate_tree(&mut tree, "", &exec_store);
+        assert_eq!(find_status(&tree, "").as_deref(), Some("running"));
+
+        // Update to passed
+        let mut s = exec_store.get("t1").unwrap();
+        s.status = "passed".into();
+        s.finished_at = Some(chrono::Utc::now());
+        s.exit_code = Some(0);
+        exec_store.set(s);
+
+        let mut tree = crate::projects::build_tree(&tmp).unwrap();
+        crate::projects::annotate_tree(&mut tree, "", &exec_store);
+        assert_eq!(find_status(&tree, "").as_deref(), Some("passed"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_persistence_roundtrip() {
+        let tmp = std::env::temp_dir().join("ashd-test-persistence-rt");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("action-plan")).unwrap();
+
+        let exec_store = Arc::new(crate::execution_state::ExecutionStore::new());
+        let mut s = crate::execution_state::ExecutionState::new("t1".into(), ".ash/action-plan/01.md".into());
+        s.status = "passed".into();
+        s.exit_code = Some(0);
+        s.started_at = Some(chrono::Utc::now());
+        s.finished_at = Some(chrono::Utc::now());
+        exec_store.set(s);
+
+        // Save to disk
+        crate::execution_state::save_execution_store(&tmp, &exec_store);
+
+        // Simulate restart: create new store and load from disk
+        let loaded_store = crate::execution_state::load_execution_store(&tmp);
+        let loaded = loaded_store.get("t1");
+        assert!(loaded.is_some(), "state should survive restart");
+        assert_eq!(loaded.unwrap().status, "passed");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

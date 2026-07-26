@@ -80,21 +80,33 @@ impl ExecutionStore {
         self.inner.lock().unwrap().insert(state.task_id.clone(), state);
     }
 
-    pub fn all(&self) -> Vec<ExecutionState> {
-        self.inner.lock().unwrap().values().cloned().collect()
-    }
-
     pub fn status_for_path(&self, rel_path: &str) -> Option<(String, Option<LastRun>)> {
         let inner = self.inner.lock().unwrap();
+        let mut best: Option<&ExecutionState> = None;
         for state in inner.values() {
-            if state.file_path == rel_path && (state.status == "running" || state.status == "passed" || state.status == "failed") {
-                return Some((state.status.clone(), state.last_run()));
-            }
-            if state.file_path == rel_path && state.status == "pending" {
-                return Some(("pending".into(), None));
+            if state.file_path == rel_path {
+                let is_active = state.status == "running" || state.status == "passed" || state.status == "failed" || state.status == "pending";
+                if is_active {
+                    match best {
+                        None => best = Some(state),
+                        Some(prev) => {
+                            if state.started_at > prev.started_at {
+                                best = Some(state);
+                            }
+                        }
+                    }
+                }
             }
         }
-        None
+        best.map(|s| {
+            let status = s.status.clone();
+            let lr = if s.started_at.is_some() {
+                s.last_run()
+            } else {
+                None
+            };
+            (status, lr)
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -116,7 +128,14 @@ pub fn load_execution_store(project_root: &Path) -> ExecutionStore {
 pub fn save_execution_store(project_root: &Path, store: &ExecutionStore) {
     let path = project_root.join(".ash").join(STATE_FILE);
     let map = store.inner.lock().unwrap().clone();
-    if let Ok(json) = serde_json::to_string_pretty(&map) {
-        let _ = std::fs::write(&path, json);
+    match serde_json::to_string_pretty(&map) {
+        Ok(json) => {
+            if let Err(e) = std::fs::write(&path, json) {
+                log::error!("failed to write execution state to {}: {}", path.display(), e);
+            }
+        }
+        Err(e) => {
+            log::error!("failed to serialize execution state: {}", e);
+        }
     }
 }
