@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::runtime::actor::{self, Actor, ActorPipeline};
 
 pub fn resolve_actors(
-    leaf_path: &Path,
+    leaf_path: Option<&Path>,
     actors_opt_out: bool,
     cli_actor_file: Option<&Path>,
     cli_actors_dir: Option<&Path>,
@@ -37,7 +37,10 @@ pub fn resolve_actors(
         return Ok(Some(ActorPipeline::new(actors)));
     }
 
-    let leaf_dir = leaf_path.parent().unwrap_or(Path::new("."));
+    let leaf_dir = match leaf_path {
+        Some(lp) => lp.parent().unwrap_or(Path::new(".")),
+        None => root,
+    };
     let mut current = Some(leaf_dir);
     while let Some(dir) = current {
         let actors_dir = dir.join("actors");
@@ -112,7 +115,7 @@ mod tests {
         let d = TestDir::new();
         d.file("01-task.md", "# task");
         let leaf = d.path().join("01-task.md");
-        let result = resolve_actors(&leaf, true, None, None, d.path());
+        let result = resolve_actors(Some(&leaf), true, None, None, d.path());
         assert!(result.is_ok());
         assert!(result.unwrap().is_none());
     }
@@ -124,7 +127,7 @@ mod tests {
         let leaf = d.path().join("01-task.md");
         d.file("01-task.md", "# task");
         let actor_path = d.path().join("actor.md");
-        let result = resolve_actors(&leaf, false, Some(&actor_path), None, d.path());
+        let result = resolve_actors(Some(&leaf), false, Some(&actor_path), None, d.path());
         let pipeline = result.unwrap().unwrap();
         assert_eq!(pipeline.actors.len(), 1);
         assert!(pipeline.actors[0].path.ends_with("actor.md"));
@@ -135,7 +138,7 @@ mod tests {
         let d = TestDir::new();
         let leaf = d.path().join("01-task.md");
         let missing = Path::new("/nonexistent/actor.md");
-        let result = resolve_actors(&leaf, false, Some(missing), None, d.path());
+        let result = resolve_actors(Some(&leaf), false, Some(missing), None, d.path());
         assert!(result.is_err());
     }
 
@@ -148,7 +151,7 @@ mod tests {
         fs::write(actors_dir.join("02-b.md"), "---\n---\nactor b").unwrap();
         let leaf = d.path().join("01-task.md");
         d.file("01-task.md", "# task");
-        let result = resolve_actors(&leaf, false, None, Some(&actors_dir), d.path());
+        let result = resolve_actors(Some(&leaf), false, None, Some(&actors_dir), d.path());
         let pipeline = result.unwrap().unwrap();
         assert_eq!(pipeline.actors.len(), 2);
         assert!(pipeline.actors[0].path.ends_with("01-a.md"));
@@ -162,7 +165,7 @@ mod tests {
         fs::create_dir_all(&actors_dir).unwrap();
         let leaf = d.path().join("01-task.md");
         d.file("01-task.md", "# task");
-        let result = resolve_actors(&leaf, false, None, Some(&actors_dir), d.path());
+        let result = resolve_actors(Some(&leaf), false, None, Some(&actors_dir), d.path());
         let pipeline = result.unwrap();
         assert!(pipeline.is_none());
     }
@@ -177,7 +180,7 @@ mod tests {
         fs::create_dir_all(&actors_dir).unwrap();
         fs::write(actors_dir.join("01-x.md"), "---\n---\nactor x").unwrap();
         let leaf = tasks_dir.join("01-leaf.md");
-        let result = resolve_actors(&leaf, false, None, None, d.path());
+        let result = resolve_actors(Some(&leaf), false, None, None, d.path());
         let pipeline = result.unwrap().unwrap();
         assert_eq!(pipeline.actors.len(), 1);
         assert!(pipeline.actors[0].path.ends_with("01-x.md"));
@@ -193,7 +196,7 @@ mod tests {
         fs::create_dir_all(&deep_dir).unwrap();
         let leaf = deep_dir.join("01-leaf.md");
         fs::write(&leaf, "# leaf").unwrap();
-        let result = resolve_actors(&leaf, false, None, None, d.path());
+        let result = resolve_actors(Some(&leaf), false, None, None, d.path());
         let pipeline = result.unwrap().unwrap();
         assert_eq!(pipeline.actors.len(), 1);
         assert!(pipeline.actors[0].path.ends_with("01-root.md"));
@@ -207,7 +210,7 @@ mod tests {
         fs::write(outside.join("01-outside.md"), "---\n---\noutside").unwrap();
         let leaf = d.path().join("01-task.md");
         fs::write(&leaf, "# task").unwrap();
-        let result = resolve_actors(&leaf, false, None, None, d.path());
+        let result = resolve_actors(Some(&leaf), false, None, None, d.path());
         let pipeline = result.unwrap();
         assert!(pipeline.is_none());
         let _ = fs::remove_dir_all(&outside);
@@ -226,7 +229,7 @@ mod tests {
         fs::write(sub_actors.join("01-b.md"), "---\n---\nsub actor").unwrap();
         let leaf = sub_dir.join("01-leaf.md");
         fs::write(&leaf, "# leaf").unwrap();
-        let result = resolve_actors(&leaf, false, None, None, d.path());
+        let result = resolve_actors(Some(&leaf), false, None, None, d.path());
         let pipeline = result.unwrap().unwrap();
         assert_eq!(pipeline.actors.len(), 1);
         assert!(pipeline.actors[0].path.ends_with("01-b.md"));
@@ -237,7 +240,7 @@ mod tests {
         let d = TestDir::new();
         let leaf = d.path().join("01-task.md");
         fs::write(&leaf, "# task").unwrap();
-        let result = resolve_actors(&leaf, false, None, None, d.path());
+        let result = resolve_actors(Some(&leaf), false, None, None, d.path());
         let pipeline = result.unwrap();
         assert!(pipeline.is_none());
     }
@@ -253,9 +256,46 @@ mod tests {
         fs::write(cli_dir.join("01-cli.md"), "---\n---\ncli actor").unwrap();
         let leaf = d.path().join("01-task.md");
         fs::write(&leaf, "# task").unwrap();
-        let result = resolve_actors(&leaf, false, None, Some(&cli_dir), d.path());
+        let result = resolve_actors(Some(&leaf), false, None, Some(&cli_dir), d.path());
         let pipeline = result.unwrap().unwrap();
         assert_eq!(pipeline.actors.len(), 1);
         assert!(pipeline.actors[0].path.ends_with("01-cli.md"));
+    }
+
+    #[test]
+    fn backward_compat_resolve_actors_with_leaf() {
+        let d = TestDir::new();
+        let actors_dir = d.path().join("actors");
+        fs::create_dir_all(&actors_dir).unwrap();
+        fs::write(actors_dir.join("01-plan.md"), "---\nagent: opencode\n---\nPlan step").unwrap();
+        fs::write(actors_dir.join("02-exec.md"), "---\n---\nExecute step").unwrap();
+        let leaf = d.path().join("01-task.md");
+        fs::write(&leaf, "# task").unwrap();
+        let result = resolve_actors(Some(&leaf), false, None, None, d.path());
+        let pipeline = result.unwrap().unwrap();
+        assert_eq!(pipeline.actors.len(), 2);
+        assert!(pipeline.actors[0].path.ends_with("01-plan.md"));
+        assert!(pipeline.actors[1].path.ends_with("02-exec.md"));
+        assert_eq!(pipeline.actors[0].frontmatter.agent.as_deref(), Some("opencode"));
+    }
+
+    #[test]
+    fn resolve_actors_without_leaf_uses_root() {
+        let d = TestDir::new();
+        let actors_dir = d.path().join("actors");
+        fs::create_dir_all(&actors_dir).unwrap();
+        fs::write(actors_dir.join("01-root.md"), "---\n---\nroot actor").unwrap();
+        let result = resolve_actors(None, false, None, None, d.path());
+        let pipeline = result.unwrap().unwrap();
+        assert_eq!(pipeline.actors.len(), 1);
+        assert!(pipeline.actors[0].path.ends_with("01-root.md"));
+    }
+
+    #[test]
+    fn resolve_actors_without_leaf_no_actors() {
+        let d = TestDir::new();
+        let result = resolve_actors(None, false, None, None, d.path());
+        let pipeline = result.unwrap();
+        assert!(pipeline.is_none());
     }
 }

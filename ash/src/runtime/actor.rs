@@ -7,6 +7,8 @@ pub struct ActorFrontmatter {
     pub agent: Option<String>,
     pub role: Option<String>,
     pub read: Vec<String>,
+    pub source: Vec<String>,
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -70,7 +72,7 @@ fn parse_actor_frontmatter_lines(block: &str) -> ActorFrontmatter {
             let key = key.trim();
             let val_raw = value.trim();
             match key {
-                "model" | "agent" | "role" => {
+                "model" | "agent" | "role" | "target" => {
                     let val = val_raw.trim_matches('"').trim_matches('\'').to_string();
                     if val.is_empty() {
                         continue;
@@ -79,14 +81,25 @@ fn parse_actor_frontmatter_lines(block: &str) -> ActorFrontmatter {
                         "model" => fm.model = Some(val),
                         "agent" => fm.agent = Some(val),
                         "role" => fm.role = Some(val),
+                        "target" => fm.target = Some(val),
                         _ => unreachable!(),
                     }
                 }
-                "read" => {
+                "read" | "source" => {
+                    let is_read = key == "read";
                     if val_raw.is_empty() {
-                        fm.read = Vec::new();
+                        if is_read {
+                            fm.read = Vec::new();
+                        } else {
+                            fm.source = Vec::new();
+                        }
                     } else {
-                        fm.read = val_raw.split(',').map(|s| s.trim().to_string()).collect();
+                        let list: Vec<String> = val_raw.split(',').map(|s| s.trim().to_string()).collect();
+                        if is_read {
+                            fm.read = list;
+                        } else {
+                            fm.source = list;
+                        }
                     }
                 }
                 _ => {}
@@ -208,6 +221,37 @@ mod tests {
         assert!(fm.role.is_none());
         assert!(fm.read.is_empty());
         assert_eq!(body, content);
+    }
+
+    #[test]
+    fn parse_source_and_target() {
+        let content = "---\nsource: goal, design\ntarget: master-plan\n---\nbody";
+        let (fm, body) = parse_actor_file(content).unwrap();
+        assert_eq!(fm.source, vec!["goal", "design"]);
+        assert_eq!(fm.target.as_deref(), Some("master-plan"));
+        assert_eq!(body.trim(), "body");
+    }
+
+    #[test]
+    fn parse_source_single_item() {
+        let content = "---\nsource: goal\n---\nbody";
+        let (fm, _) = parse_actor_file(content).unwrap();
+        assert_eq!(fm.source, vec!["goal"]);
+    }
+
+    #[test]
+    fn parse_source_empty() {
+        let content = "---\nsource:\n---\nbody";
+        let (fm, _) = parse_actor_file(content).unwrap();
+        assert!(fm.source.is_empty());
+    }
+
+    #[test]
+    fn parse_target_only() {
+        let content = "---\ntarget: master-plan\n---\nbody";
+        let (fm, _) = parse_actor_file(content).unwrap();
+        assert_eq!(fm.target.as_deref(), Some("master-plan"));
+        assert!(fm.source.is_empty());
     }
 
     #[test]

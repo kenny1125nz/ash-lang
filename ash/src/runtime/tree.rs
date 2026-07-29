@@ -431,7 +431,7 @@ fn execute_md_task(task: &Task, config: &WalkConfig, eval: &mut dyn TaskExecutor
     let prompt = interpolate_prompt(&task.prompt, &task.path, &config.root, eval);
 
     match discovery::resolve_actors(
-        &task.path,
+        Some(&task.path),
         task.actors_opt_out,
         config.cli_actor_file.as_deref(),
         config.cli_actors_dir.as_deref(),
@@ -439,7 +439,7 @@ fn execute_md_task(task: &Task, config: &WalkConfig, eval: &mut dyn TaskExecutor
     ) {
         Ok(Some(actor_pipeline)) => {
             return pipeline::run_actor_pipeline(
-                &task.path,
+                Some(&task.path),
                 &prompt,
                 task.agent.as_deref(),
                 task.model.as_deref(),
@@ -703,14 +703,14 @@ pub fn run_tree(config: WalkConfig, eval: &mut dyn TaskExecutor) -> i32 {
             for task in &group.files {
                 if task.kind == TaskKind::Markdown {
                     if let Ok(Some(ref pipeline)) = discovery::resolve_actors(
-                        &task.path,
+                        Some(&task.path),
                         task.actors_opt_out,
                         config.cli_actor_file.as_deref(),
                         config.cli_actors_dir.as_deref(),
                         &config.root,
                     ) {
                         pipeline::run_actor_pipeline(
-                            &task.path,
+                            Some(&task.path),
                             "",
                             task.agent.as_deref(),
                             task.model.as_deref(),

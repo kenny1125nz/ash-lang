@@ -386,6 +386,7 @@ fn run() -> i32 {
         let path = std::path::Path::new(&positional[0]);
         if path.is_dir() {
             ensure_agents_registered(config_override.as_deref());
+
             let mut eval = Evaluator::new();
             let code = tree::run_tree(WalkConfig {
                 root: path.to_path_buf(),
@@ -395,13 +396,28 @@ fn run() -> i32 {
                 default_model,
                 parallel: if yes_mode { ParallelMode::Allow } else { ParallelMode::Prompt },
                 session: session_mode,
-                cli_actor_file: cli_actor_path,
-                cli_actors_dir: cli_actors_path,
+                cli_actor_file: cli_actor_path.clone(),
+                cli_actors_dir: cli_actors_path.clone(),
                 force,
             }, &mut eval);
             ash::telemetry::shutdown();
             return code;
         }
+    }
+
+    if cli_actor_path.is_some() || cli_actors_path.is_some() {
+        let root_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        ensure_agents_registered(config_override.as_deref());
+        let code = ash::runtime::pipeline::run_actor_pipeline_standalone(
+            &root_dir,
+            cli_actor_path.as_deref(),
+            cli_actors_path.as_deref(),
+            &default_agent,
+            &default_model,
+            dry_run || check_only,
+        );
+        ash::telemetry::shutdown();
+        return code;
     }
 
     let (src, script_args) = match get_input(&positional, config_override.as_deref(), &default_agent, &default_model) {

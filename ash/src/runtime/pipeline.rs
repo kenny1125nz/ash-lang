@@ -4,13 +4,14 @@ use std::time::Instant;
 use crate::engine::{self, ExecuteRequest, ExecuteResponse};
 use crate::runtime::actor::ActorPipeline;
 use crate::runtime::assembly;
+use crate::runtime::discovery;
 use crate::runtime::tree::WalkConfig;
 use crate::telemetry;
 use crate::telemetry::context::SpanContext;
 use crate::telemetry::event::EventKind;
 
 pub fn run_actor_pipeline(
-    leaf_path: &Path,
+    leaf_path: Option<&Path>,
     _leaf_prompt: &str,
     leaf_agent: Option<&str>,
     leaf_model: Option<&str>,
@@ -77,11 +78,12 @@ pub fn run_actor_pipeline(
         let child_ctx = span_ctx.map(|c| c.child());
 
         if let Some(ref ctx) = child_ctx {
+            let leaf_str = leaf_path.map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
             let mut payload = serde_json::json!({
                 "actor": stem,
                 "agent": agent_name,
                 "model": model,
-                "leaf": leaf_path.to_string_lossy().to_string(),
+                "leaf": leaf_str,
                 "request_len": prompt.len(),
             });
             if telemetry::capture_payload() {
@@ -112,11 +114,12 @@ pub fn run_actor_pipeline(
         let duration_ms = start.elapsed().as_millis() as u64;
 
         if let Some(ref ctx) = child_ctx {
+            let leaf_str = leaf_path.map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
             let mut payload = serde_json::json!({
                 "actor": stem,
                 "agent": agent_name,
                 "duration_ms": duration_ms,
-                "leaf": leaf_path.to_string_lossy().to_string(),
+                "leaf": leaf_str,
                 "exit_code": resp.exit_code,
                 "stdout_len": resp.stdout.len(),
                 "stderr_len": resp.stderr.len(),
@@ -147,6 +150,7 @@ pub fn run_actor_pipeline(
             );
 
             if let Some(ref ctx) = child_ctx {
+                let leaf_str = leaf_path.map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
                 telemetry::emit(
                     ctx.clone(),
                     EventKind::Error,
@@ -154,7 +158,7 @@ pub fn run_actor_pipeline(
                         "source": "actor_pipeline",
                         "actor": stem,
                         "agent": agent_name,
-                        "leaf": leaf_path.to_string_lossy().to_string(),
+                        "leaf": leaf_str,
                         "exit_code": resp.exit_code,
                         "stderr": resp.stderr.trim(),
                     }),
@@ -166,6 +170,97 @@ pub fn run_actor_pipeline(
     }
 
     true
+}
+
+pub fn run_actor_pipeline_standalone(
+    root_dir: &Path,
+    cli_actor_file: Option<&Path>,
+    cli_actors_dir: Option<&Path>,
+    default_agent: &str,
+    default_model: &str,
+    dry_run: bool,
+) -> i32 {
+    let pipeline = match discovery::resolve_actors(
+        None,
+        false,
+        cli_actor_file,
+        cli_actors_dir,
+        root_dir,
+    ) {
+        Ok(Some(p)) => p,
+        Ok(None) => {
+            eprintln!("error: no actors found");
+            return 1;
+        }
+        Err(e) => {
+            eprintln!("error: {}", e);
+            return 1;
+        }
+    };
+
+    if dry_run {
+        for (i, actor) in pipeline.actors.iter().enumerate() {
+            let stem = actor.path.file_stem().and_then(|s| s.to_str()).unwrap_or("?");
+            let agent_name = actor.frontmatter.agent.as_deref().unwrap_or(default_agent);
+            let model_name = actor.frontmatter.model.as_deref().unwrap_or(default_model);
+            let model_display = if model_name.is_empty() { "default" } else { model_name };
+            println!(
+                "  actor [{}/{}] {} | agent={} model={}",
+                i + 1,
+                pipeline.actors.len(),
+                stem,
+                agent_name,
+                model_display,
+            );
+        }
+        return 0;
+    }
+
+    for actor in &pipeline.actors {
+        let stem = actor.path.file_stem().and_then(|s| s.to_str()).unwrap_or("?");
+
+        let prompt = match assembly::assemble_prompt(actor, None, root_dir) {
+            Ok(p) => p,
+            Err(e) => {
+                log::error!("prompt assembly failed for '{}': {}", stem, e);
+                return 1;
+            }
+        };
+
+        let agent_name = actor.frontmatter.agent.as_deref().unwrap_or(default_agent);
+        let model = actor.frontmatter.model.as_deref().unwrap_or(default_model);
+
+        eprintln!("  actor [{}/{}] {} | agent={} model={}",
+            1, 1, stem, agent_name,
+            if model.is_empty() { "default" } else { model });
+
+        let req = ExecuteRequest {
+            prompt,
+            model: model.to_string(),
+            dir: String::new(),
+            session: false,
+            yes: false,
+        };
+
+        let resp = if let Some(eng) = engine::get(agent_name) {
+            eng.execute(&req)
+        } else {
+            ExecuteResponse {
+                stdout: String::new(),
+                stderr: format!("agent '{}' not found in registry", agent_name),
+                exit_code: -1,
+            }
+        };
+
+        if resp.exit_code == 0 {
+            eprintln!("    [ok]");
+        } else {
+            eprintln!("    [fail] exit={} {}", resp.exit_code, resp.stderr.trim());
+            return 1;
+        }
+    }
+
+    0
 }
 
 #[cfg(test)]
@@ -246,7 +341,7 @@ mod tests {
 
         // dry_run returns true without executing (no agents need to be registered)
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,
@@ -272,7 +367,7 @@ mod tests {
         let config = WalkConfig::default();
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,
@@ -300,7 +395,7 @@ mod tests {
         let config = WalkConfig::default();
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,
@@ -325,7 +420,7 @@ mod tests {
         let config = WalkConfig::default();
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             Some("nonexistent"),
             None,
@@ -351,7 +446,7 @@ mod tests {
         };
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,
@@ -374,7 +469,7 @@ mod tests {
         let config = WalkConfig::default();
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             Some("leaf_override"),
             Some("sonnet"),
@@ -395,7 +490,7 @@ mod tests {
 
         let missing = PathBuf::from("/tmp/ash-pipeline-nonexistent-leaf-99999.md");
         let ok = run_actor_pipeline(
-            &missing,
+            Some(&missing),
             "",
             None,
             None,
@@ -417,7 +512,7 @@ mod tests {
         let config = WalkConfig::default();
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,
@@ -446,7 +541,7 @@ mod tests {
         // Telemetry not initialized in tests — emit is a no-op.
         // Verifies code path is exercised without panic.
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,
@@ -469,7 +564,7 @@ mod tests {
         let ctx = SpanContext::root();
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,
@@ -492,7 +587,7 @@ mod tests {
         let config = WalkConfig::default();
 
         let ok = run_actor_pipeline(
-            &dir.path().join("task.md"),
+            Some(&dir.path().join("task.md")),
             "",
             None,
             None,

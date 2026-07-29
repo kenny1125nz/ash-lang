@@ -6,47 +6,96 @@ use crate::runtime::actor::Actor;
 use crate::runtime::interpolation::Interpolation;
 use crate::AshError;
 
-pub fn assemble_prompt(actor: &Actor, leaf_path: &Path, root_dir: &Path) -> Result<String, String> {
+pub fn assemble_prompt(actor: &Actor, leaf_path: Option<&Path>, root_dir: &Path) -> Result<String, String> {
     let file_name = leaf_path
-        .file_name()
+        .and_then(|p| p.file_name())
         .and_then(|n| n.to_str())
-        .unwrap_or("unknown");
+        .unwrap_or("");
 
-    let target_dir = root_dir
-        .to_str()
-        .unwrap_or(".");
+    let target_dir = match (leaf_path, &actor.frontmatter.target) {
+        (Some(_), _) => root_dir.to_str().unwrap_or(".").to_string(),
+        (None, Some(t)) => {
+            let path = root_dir.join(".ash").join(t);
+            path.to_str().unwrap_or(".").to_string()
+        }
+        (None, None) => String::new(),
+    };
 
     let actor_dir = actor
         .path
         .parent()
         .and_then(|p| p.to_str())
-        .unwrap_or(".");
+        .unwrap_or(".")
+        .to_string();
 
     let cwd = std::env::current_dir()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|_| ".".to_string());
 
-    let instruction_content = if actor.frontmatter.read.is_empty() {
-        let content = fs::read_to_string(leaf_path)
-            .map_err(|e| format!("failed to read leaf file '{}': {}", leaf_path.display(), e))?;
-        strip_frontmatter(&content).to_string()
-    } else {
-        let sections_map = sections::extract_sections(leaf_path, &actor.frontmatter.read)?;
+    let instruction_content = if !actor.frontmatter.source.is_empty() {
         let mut parts: Vec<String> = Vec::new();
-        for section_name in &actor.frontmatter.read {
-            if let Some(content) = sections_map.get(section_name) {
-                parts.push(content.clone());
+        for src in &actor.frontmatter.source {
+            let src_dir = root_dir.join(".ash").join(src);
+            if !src_dir.is_dir() {
+                continue;
+            }
+            let entries = fs::read_dir(&src_dir)
+                .map_err(|e| format!("failed to read source dir '{}': {}", src_dir.display(), e))?;
+            let mut file_contents: Vec<(String, String)> = Vec::new();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) != Some("md") {
+                    continue;
+                }
+                let content = fs::read_to_string(&path)
+                    .map_err(|e| format!("failed to read '{}': {}", path.display(), e))?;
+                let stripped = strip_frontmatter(&content).trim().to_string();
+                if !stripped.is_empty() {
+                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                    file_contents.push((name, stripped));
+                }
+            }
+            file_contents.sort_by(|(a, _), (b, _)| a.cmp(b));
+            for (_, content) in file_contents {
+                parts.push(content);
             }
         }
-        parts.join("\n")
+        parts.join("\n\n")
+    } else if !actor.frontmatter.read.is_empty() {
+        match leaf_path {
+            Some(lp) => {
+                let sections_map = sections::extract_sections(lp, &actor.frontmatter.read)?;
+                let mut parts: Vec<String> = Vec::new();
+                for section_name in &actor.frontmatter.read {
+                    if let Some(content) = sections_map.get(section_name) {
+                        parts.push(content.clone());
+                    }
+                }
+                parts.join("\n")
+            }
+            None => {
+                return Err("actor has read frontmatter but no target file context".to_string());
+            }
+        }
+    } else {
+        match leaf_path {
+            Some(lp) => {
+                let content = fs::read_to_string(lp)
+                    .map_err(|e| format!("failed to read leaf file '{}': {}", lp.display(), e))?;
+                strip_frontmatter(&content).to_string()
+            }
+            None => {
+                return Err("actor has no source frontmatter and no target file context".to_string());
+            }
+        }
     };
 
     Interpolation::resolve(
         &actor.body,
         move |name| match name {
             "target_file_name" => Some(file_name.to_string()),
-            "target_dir" => Some(target_dir.to_string()),
-            "actor_dir" => Some(actor_dir.to_string()),
+            "target_dir" => Some(target_dir.clone()),
+            "actor_dir" => Some(actor_dir.clone()),
             "cwd" => Some(cwd.clone()),
             "instruction_content" => Some(instruction_content.clone()),
             _ => None,
@@ -94,6 +143,11 @@ mod tests {
         }
 
         fn file(&self, name: &str, content: &str) {
+            if let Some(parent) = Path::new(name).parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(self.dir.join(parent)).unwrap();
+                }
+            }
             fs::write(self.dir.join(name), content).unwrap();
         }
 
@@ -108,6 +162,10 @@ mod tests {
         }
     }
 
+    fn leaf(leaf_path: &Path) -> Option<&Path> {
+        Some(leaf_path)
+    }
+
     #[test]
     fn assemble_with_read_sections() {
         let dir = TestDir::new();
@@ -120,7 +178,7 @@ mod tests {
             },
             body: "Instructions\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Instructions\n\n## Goal\nDo the thing\n\n## Design\nMake it good\n");
     }
 
@@ -136,7 +194,7 @@ mod tests {
             },
             body: "Body\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Body\n\n## Design\nDesign content\n\n## Goal\nGoal content\n");
     }
 
@@ -152,7 +210,7 @@ mod tests {
             },
             body: "Body\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Body\n\n## Goal\nGoal content\n");
     }
 
@@ -165,7 +223,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Actor body\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Actor body\n\nLeaf body content\n");
     }
 
@@ -178,7 +236,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Body\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Body\n\n");
     }
 
@@ -194,7 +252,7 @@ mod tests {
             },
             body: "Body\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert!(prompt.contains("## Goal"));
     }
 
@@ -207,7 +265,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Body\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert!(!prompt.contains("title: Test"));
         assert!(prompt.contains("Real content"));
     }
@@ -224,7 +282,7 @@ mod tests {
             },
             body: "File: ${target_file_name}\n\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("01-core.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("01-core.md")), dir.path()).unwrap();
         assert_eq!(prompt, "File: 01-core.md\n\nLeaf content\n");
     }
 
@@ -237,7 +295,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Target: ${target_file_name}\n".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("01-core.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("01-core.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Target: 01-core.md\n");
     }
 
@@ -250,7 +308,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Hello ${UNDEFINED}\n${instruction_content}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Hello ${UNDEFINED}\nContent\n");
     }
 
@@ -263,7 +321,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Target dir: ${target_dir}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert!(prompt.contains(dir.path().to_str().unwrap()));
     }
 
@@ -276,7 +334,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "CWD: ${cwd}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert!(prompt.starts_with("CWD: "));
     }
 
@@ -289,7 +347,7 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Actor dir: ${actor_dir}".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &dir.path().join("leaf.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&dir.path().join("leaf.md")), dir.path()).unwrap();
         assert_eq!(prompt, "Actor dir: actors/planning");
     }
 
@@ -304,7 +362,53 @@ mod tests {
             frontmatter: ActorFrontmatter::default(),
             body: "Output: ${target_dir}/../action-plan".to_string(),
         };
-        let prompt = assemble_prompt(&actor, &master.join("01-core.md"), dir.path()).unwrap();
+        let prompt = assemble_prompt(&actor, leaf(&master.join("01-core.md")), dir.path()).unwrap();
         assert!(prompt.contains("/action-plan"));
+    }
+
+    #[test]
+    fn assemble_self_contained_with_source() {
+        let dir = TestDir::new();
+        dir.file(".ash/goal/01-vision.md", "# Vision\nBuild great things\n");
+        let actor = Actor {
+            path: PathBuf::from("actors/scaffold/01-plan.md"),
+            frontmatter: ActorFrontmatter {
+                source: vec!["goal".to_string()],
+                ..Default::default()
+            },
+            body: "Plan: ${instruction_content}\nTarget: ${target_dir}".to_string(),
+        };
+        let prompt = assemble_prompt(&actor, None, dir.path()).unwrap();
+        assert!(prompt.contains("Build great things"));
+    }
+
+    #[test]
+    fn assemble_self_contained_target_dir_for_target() {
+        let dir = TestDir::new();
+        let actor = Actor {
+            path: PathBuf::from("actors/plan.md"),
+            frontmatter: ActorFrontmatter {
+                source: vec!["goal".to_string()],
+                target: Some("master-plan".to_string()),
+                ..Default::default()
+            },
+            body: "Write to ${target_dir}".to_string(),
+        };
+        let prompt = assemble_prompt(&actor, None, dir.path()).unwrap();
+        let expected = dir.path().join(".ash").join("master-plan").to_string_lossy().to_string();
+        assert!(prompt.contains(&expected));
+    }
+
+    #[test]
+    fn assemble_no_source_no_leaf_errors() {
+        let dir = TestDir::new();
+        let actor = Actor {
+            path: PathBuf::from("actor.md"),
+            frontmatter: ActorFrontmatter::default(),
+            body: "body".to_string(),
+        };
+        let result = assemble_prompt(&actor, None, dir.path());
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("no source"));
     }
 }
