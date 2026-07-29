@@ -405,6 +405,31 @@ fn run() -> i32 {
         }
     }
 
+    if !positional.is_empty() {
+        let path = std::path::Path::new(&positional[0]);
+        if path.is_file()
+            && path.extension().map(|e| e == "md").unwrap_or(false)
+            && (cli_actor_path.is_some() || cli_actors_path.is_some())
+        {
+            ensure_agents_registered(config_override.as_deref());
+            let mut eval = Evaluator::new();
+            let code = tree::run_tree(WalkConfig {
+                root: path.to_path_buf(),
+                dry_run: dry_run || check_only,
+                continue_on_error,
+                default_agent,
+                default_model,
+                parallel: if yes_mode { ParallelMode::Allow } else { ParallelMode::Prompt },
+                session: session_mode,
+                cli_actor_file: cli_actor_path.clone(),
+                cli_actors_dir: cli_actors_path.clone(),
+                force,
+            }, &mut eval);
+            ash::telemetry::shutdown();
+            return code;
+        }
+    }
+
     if cli_actor_path.is_some() || cli_actors_path.is_some() {
         let root_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
         ensure_agents_registered(config_override.as_deref());

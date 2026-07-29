@@ -664,7 +664,79 @@ fn execute_groups_isolated<'a>(
     }
 }
 
+fn run_single_file_task(config: &WalkConfig, eval: &mut dyn TaskExecutor) -> i32 {
+    let content = match fs::read_to_string(&config.root) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error: failed to read '{}': {}", config.root.display(), e);
+            return 1;
+        }
+    };
+
+    let task = match read_task(&config.root, &content) {
+        Some(t) => t,
+        None => {
+            eprintln!("error: empty or invalid task file '{}'", config.root.display());
+            return 1;
+        }
+    };
+
+    let parent_dir = config.root.parent().unwrap_or(Path::new("."));
+    let mut single_config = config.clone();
+    single_config.root = parent_dir.to_path_buf();
+
+    if config.dry_run {
+        let agent = task.agent.as_deref().unwrap_or(&config.default_agent);
+        let model_display = if config.default_model.is_empty() { "default" } else { &config.default_model };
+        let type_label = match task.kind {
+            TaskKind::Ash => "ash",
+            TaskKind::Markdown => "md",
+        };
+        println!("[1/1] {} | type={} agent={} model={} on_fail={}",
+            task.path.display(), type_label, agent, model_display, task.on_fail);
+        let preview: String = task.content.chars().take(80).collect();
+        let preview = if preview.len() > 80 {
+            format!("{}...", preview)
+        } else {
+            preview
+        };
+        println!("       {}", preview);
+
+        if config.cli_actor_file.is_some() || config.cli_actors_dir.is_some() {
+            if let Ok(Some(ref pipeline)) = discovery::resolve_actors(
+                Some(&task.path),
+                task.actors_opt_out,
+                config.cli_actor_file.as_deref(),
+                config.cli_actors_dir.as_deref(),
+                &single_config.root,
+            ) {
+                pipeline::run_actor_pipeline(
+                    Some(&task.path),
+                    "",
+                    task.agent.as_deref(),
+                    task.model.as_deref(),
+                    pipeline,
+                    config,
+                    None,
+                );
+            }
+        }
+        return 0;
+    }
+
+    eprintln!("[1/1] {}", task.path.display());
+    let ok = match task.kind {
+        TaskKind::Markdown => execute_md_task(&task, &single_config, eval),
+        TaskKind::Ash => execute_ash_task(&task, &single_config, eval),
+    };
+    if ok { 0 } else { 1 }
+}
+
 pub fn run_tree(config: WalkConfig, eval: &mut dyn TaskExecutor) -> i32 {
+    if config.root.is_file() {
+        return run_single_file_task(&config, eval);
+    }
+
     info!("engine — walking task tree at {}", config.root.display());
 
     let groups = match walk_dir(&config.root) {
@@ -1305,5 +1377,86 @@ mod tests {
         // Sorted by filename within group: ".ash" < ".md"
         assert_eq!(tasks[0].kind, TaskKind::Ash);
         assert_eq!(tasks[1].kind, TaskKind::Markdown);
+    }
+
+    // --- Single-file target tests ---
+
+    struct StubExecutor;
+
+    impl TaskExecutor for StubExecutor {
+        fn fork(&self) -> Box<dyn TaskExecutor + Send> { Box::new(StubExecutor) }
+        fn eval_script(&mut self, _: &Script) -> Result<(), ExecError> { Ok(()) }
+        fn set_default_agent(&mut self, _: &str) {}
+        fn set_default_model(&mut self, _: &str) {}
+        fn set_source_path(&mut self, _: Option<PathBuf>) {}
+        fn current_scope(&self) -> ScopeRef {
+            crate::runtime::scope::Scope::new()
+        }
+    }
+
+    #[test]
+    fn run_tree_single_file_dry_run() {
+        let d = TestDir::new();
+        d.file("01-task.md", "---\nagent: echo\n---\nDo something");
+        let config = WalkConfig {
+            root: d.path().join("01-task.md"),
+            dry_run: true,
+            default_agent: "echo".to_string(),
+            ..Default::default()
+        };
+        let mut eval = StubExecutor;
+        let code = run_tree(config, &mut eval);
+        assert_eq!(code, 0);
+    }
+
+    #[test]
+    fn run_tree_single_file_with_actor_dry_run() {
+        let d = TestDir::new();
+        d.file("01-task.md", "---\nagent: echo\n---\nDo something");
+        d.file("actor.md", "---\nagent: echo\n---\nReview this task");
+        let config = WalkConfig {
+            root: d.path().join("01-task.md"),
+            dry_run: true,
+            default_agent: "echo".to_string(),
+            cli_actor_file: Some(d.path().join("actor.md")),
+            ..Default::default()
+        };
+        let mut eval = StubExecutor;
+        let code = run_tree(config, &mut eval);
+        assert_eq!(code, 0);
+    }
+
+    #[test]
+    fn run_tree_directory_dry_run_unchanged() {
+        let d = TestDir::new();
+        d.file("01-a.md", "# A");
+        d.file("01-b.md", "# B");
+        d.file("02-c.md", "# C");
+
+        // Single-file root walks directory
+        let config = WalkConfig {
+            root: d.path().to_path_buf(),
+            dry_run: true,
+            default_agent: "echo".to_string(),
+            ..Default::default()
+        };
+        let mut eval = StubExecutor;
+        let code = run_tree(config, &mut eval);
+        assert_eq!(code, 0);
+    }
+
+    #[test]
+    fn run_tree_single_file_empty_returns_error() {
+        let d = TestDir::new();
+        d.file("01-empty.md", "---\n---\n\n  \n");
+        let config = WalkConfig {
+            root: d.path().join("01-empty.md"),
+            dry_run: true,
+            default_agent: "echo".to_string(),
+            ..Default::default()
+        };
+        let mut eval = StubExecutor;
+        let code = run_tree(config, &mut eval);
+        assert_eq!(code, 1);
     }
 }

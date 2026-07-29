@@ -433,11 +433,24 @@ async fn run_handler(
         cmd.arg(&agent_arg);
     }
 
-    // Build --actors if actor_set is set
+    // Build --actor or --actors if actor_set is set
     if let Some(ref actor_set) = payload.actor_set {
-        let actors_path = project_dir_str.clone() + "/.ash/actors/" + actor_set;
-        cmd.arg("--actors");
-        cmd.arg(&actors_path);
+        if payload.task_path.is_some() {
+            // Single-file mode: use --actor (singular) for one actor file
+            let actor_file = if actor_set.ends_with(".md") {
+                actor_set.clone()
+            } else {
+                format!("{}.md", actor_set)
+            };
+            let actor_path = project_dir_str.clone() + "/.ash/actors/" + &actor_file;
+            cmd.arg("--actor");
+            cmd.arg(&actor_path);
+        } else {
+            // Container mode: use --actors (plural) for an actor directory
+            let actors_path = project_dir_str.clone() + "/.ash/actors/" + actor_set;
+            cmd.arg("--actors");
+            cmd.arg(&actors_path);
+        }
     }
 
     // Capture stdout and stderr
@@ -1250,6 +1263,45 @@ mod tests {
             agent: None,
             model: None,
             actor_set: Some("quality".into()),
+        };
+
+        let resp = run_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 200);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_run_actor_with_task_path() {
+        let tmp = std::env::temp_dir().join("ashd-test-run-actor-task");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("01-task.md"), "# task").unwrap();
+        std::fs::create_dir_all(tmp.join(".ash").join("actors").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("actors").join("goal").join("validate.md"),
+            "---\nagent: echo\n---\nReview task").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+            process_registry: reg,
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
+        };
+
+        let payload = RunPayload {
+            task_path: Some(".ash/goal/01-task.md".into()),
+            container_path: None,
+            agent: None,
+            model: None,
+            actor_set: Some("goal/validate".into()),
         };
 
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
