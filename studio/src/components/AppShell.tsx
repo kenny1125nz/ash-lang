@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { store } from "../store/store";
 import { StoreState, TreeNode } from "../types";
 import { TabBar } from "./TabBar";
@@ -8,6 +8,7 @@ import { MainContent } from "./MainContent";
 import { StatusBar } from "./StatusBar";
 import { ProjectOpenOverlay } from "./ProjectOpenOverlay";
 import { ConfirmationDialog } from "./ConfirmationDialog";
+import { Sidebar, SidebarTab, getContainersForTab } from "./Sidebar";
 import { ASHD_ORIGIN } from "../config";
 import { openTabSocket, closeTabSocket } from "../ws-client";
 import { toDirName } from "../path-utils";
@@ -25,8 +26,23 @@ function countRunning(node: TreeNode | null): number {
   return node.children.reduce((sum, c) => sum + countRunning(c), 0);
 }
 
+function hasRunningDescendant(node: TreeNode | null): boolean {
+  if (!node) return false;
+  if (node.status === "running") return true;
+  if (!node.children) return false;
+  return node.children.some(hasRunningDescendant);
+}
+
+function containerHasRunning(root: TreeNode | null, containers: string[]): boolean {
+  if (!root?.children) return false;
+  return root.children.some(
+    (c) => containers.some((cont) => c.name.toLowerCase() === cont.toLowerCase()) && hasRunningDescendant(c)
+  );
+}
+
 export function AppShell() {
   const [snapshot, setSnapshot] = useState<StoreState>(store.getState());
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab | null>(null);
   const [showOverlay, setShowOverlay] = useState(false);
   const [confirmBarePath, setConfirmBarePath] = useState<string | null>(null);
   const [treeWidth, setTreeWidth] = useState(260);
@@ -237,11 +253,14 @@ export function AppShell() {
     treeRoot = activeTab.treeRoot;
     selectionPath = activeTab.activeSelection || [];
 
+    const containerFilter = sidebarTab ? getContainersForTab(sidebarTab) : undefined;
+
     treeEl = (
       <ProjectTree
         root={activeTab.treeRoot}
         activeSelection={activeTab.activeSelection}
         expandedPaths={activeTab.expandedPaths}
+        containerFilter={containerFilter}
         onSelect={(selection) => store.setActiveSelection(activeTab.id, selection)}
         onToggleExpand={(path) => {
           const key = JSON.stringify(path);
@@ -258,6 +277,17 @@ export function AppShell() {
   }
 
   const runningCount = treeRoot ? countRunning(treeRoot) : 0;
+
+  const runningTabs = useMemo(() => {
+    const tabs = new Set<SidebarTab>();
+    if (!treeRoot) return tabs;
+    for (const tab of ["planning", "execution", "actors"] as SidebarTab[]) {
+      if (containerHasRunning(treeRoot, getContainersForTab(tab))) {
+        tabs.add(tab);
+      }
+    }
+    return tabs;
+  }, [treeRoot]);
 
   let contextMenuItems: MenuItem[] = [];
   if (menuPos) {
@@ -280,12 +310,20 @@ export function AppShell() {
   }
 
   return (
-    <div className="app-shell" style={{ "--tree-width": `${treeWidth}px` } as React.CSSProperties}>
+    <div
+      className="app-shell"
+      style={{ "--tree-width": `${treeWidth}px`, "--sidebar-width": "48px" } as React.CSSProperties}
+    >
       {!snapshot.ashdConnected && activeTab && (
         <div className="ashd-unavailable-banner">
           ashd unavailable — retrying…
         </div>
       )}
+      <Sidebar
+        activeTab={sidebarTab}
+        onTabChange={setSidebarTab}
+        runningTabs={runningTabs}
+      />
       <TabBar
         tabs={snapshot.tabs}
         activeTabId={snapshot.activeTabId}

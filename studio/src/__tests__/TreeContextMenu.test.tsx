@@ -96,6 +96,9 @@ describe("Tree context menu integration", () => {
   });
 
   it("run item is disabled on action-plan leaf", () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({}), { status: 200 })
+    ));
     const tree = {
       name: "proj",
       children: [{ name: "Action-plan", children: [{ name: "01-task.md" }] }],

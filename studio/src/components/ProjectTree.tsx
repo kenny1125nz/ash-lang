@@ -10,6 +10,7 @@ interface ProjectTreeProps {
   onContextMenu: (path: number[], node: TreeNode, x: number, y: number) => void;
   onRunTask: (path: number[], node: TreeNode) => void;
   onRunAll: (leaves: { path: number[]; node: TreeNode }[]) => void;
+  containerFilter?: string[];
 }
 
 interface FlatEntry {
@@ -96,6 +97,15 @@ function buildLeafEntries(node: TreeNode, path: number[]): { path: number[]; nod
   return result;
 }
 
+function filterRoot(root: TreeNode | null, containerFilter?: string[]): TreeNode | null {
+  if (!root || !containerFilter || containerFilter.length === 0) return root;
+  const lower = new Set(containerFilter.map((c) => c.toLowerCase()));
+  const filtered = (root.children || []).filter(
+    (c) => lower.has(c.name.toLowerCase())
+  );
+  return { ...root, children: filtered };
+}
+
 export function ProjectTree({
   root,
   activeSelection,
@@ -105,9 +115,11 @@ export function ProjectTree({
   onContextMenu,
   onRunTask,
   onRunAll,
+  containerFilter,
 }: ProjectTreeProps) {
+  const filteredRoot = filterRoot(root, containerFilter);
   const containerRef = useRef<HTMLDivElement>(null);
-  const flatList = buildFlatList(root, expandedPaths);
+  const flatList = buildFlatList(filteredRoot, expandedPaths);
   const activeKey = activeSelection ? JSON.stringify(activeSelection) : null;
   const [focusIdx, setFocusIdx] = useState(0);
 
@@ -176,7 +188,7 @@ export function ProjectTree({
     }
   }, [activeIdx]);
 
-  if (!root) {
+  if (!filteredRoot) {
     return <div className="tree-root">No project open</div>;
   }
 
@@ -188,7 +200,7 @@ export function ProjectTree({
       onKeyDown={handleKeyDown}
     >
       <TreeNodeComponent
-        node={root}
+        node={filteredRoot}
         path={[]}
         depth={0}
         parentContainer=""
