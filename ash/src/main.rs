@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 
 use ash::engine;
 use ash::eval::{EvalError, Evaluator};
@@ -378,11 +378,27 @@ fn run() -> i32 {
     let cli_actor_path = cli_actor_file.as_ref().map(std::path::PathBuf::from);
     let cli_actors_path = cli_actors_dir.as_ref().map(std::path::PathBuf::from);
 
+    let piped_stdin: Option<String> = if !std::io::stdin().is_terminal() {
+        let mut input = String::new();
+        match std::io::stdin().read_to_string(&mut input) {
+            Ok(_) => Some(input),
+            Err(e) => {
+                eprintln!("error reading stdin: {}", e);
+                ash::telemetry::shutdown();
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+
     if let Some(path) = positional.first() {
-        ash::telemetry::set_workflow_path(path.clone());
+        if piped_stdin.is_none() {
+            ash::telemetry::set_workflow_path(path.clone());
+        }
     }
 
-    if !positional.is_empty() {
+    if !positional.is_empty() && piped_stdin.is_none() {
         let path = std::path::Path::new(&positional[0]);
         if path.is_dir() {
             ensure_agents_registered(config_override.as_deref());
@@ -405,7 +421,7 @@ fn run() -> i32 {
         }
     }
 
-    if !positional.is_empty() {
+    if !positional.is_empty() && piped_stdin.is_none() {
         let path = std::path::Path::new(&positional[0]);
         if path.is_file()
             && path.extension().map(|e| e == "md").unwrap_or(false)
@@ -430,7 +446,7 @@ fn run() -> i32 {
         }
     }
 
-    if cli_actor_path.is_some() || cli_actors_path.is_some() {
+    if (cli_actor_path.is_some() || cli_actors_path.is_some()) && piped_stdin.is_none() {
         let root_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
         ensure_agents_registered(config_override.as_deref());
         let code = ash::runtime::pipeline::run_actor_pipeline_standalone(
@@ -445,7 +461,7 @@ fn run() -> i32 {
         return code;
     }
 
-    let (src, script_args) = match get_input(&positional, config_override.as_deref(), &default_agent, &default_model) {
+    let (src, script_args) = match get_input(&positional, piped_stdin.as_deref(), config_override.as_deref(), &default_agent, &default_model) {
         Some(pair) => pair,
         None => {
             ash::telemetry::shutdown();
@@ -485,7 +501,7 @@ fn run() -> i32 {
         }
     }
 
-    if !positional.is_empty() {
+    if !positional.is_empty() && piped_stdin.is_none() {
         eval.source_path = Some(std::path::PathBuf::from(&positional[0]));
     }
 
@@ -502,7 +518,11 @@ fn run() -> i32 {
     exit_code
 }
 
-fn get_input(positional: &[String], config_override: Option<&str>, default_agent: &str, default_model: &str) -> Option<(String, Vec<String>)> {
+fn get_input(positional: &[String], piped_stdin: Option<&str>, config_override: Option<&str>, default_agent: &str, default_model: &str) -> Option<(String, Vec<String>)> {
+    if let Some(content) = piped_stdin {
+        return Some((content.to_string(), positional.to_vec()));
+    }
+
     if !positional.is_empty() {
         let src = match std::fs::read_to_string(&positional[0]) {
             Ok(s) => s,
@@ -528,17 +548,120 @@ fn get_input(positional: &[String], config_override: Option<&str>, default_agent
         std::process::exit(code);
     }
 
-    let mut input = String::new();
-    match std::io::stdin().read_to_string(&mut input) {
-        Ok(_) => Some((input, Vec::new())),
-        Err(e) => {
-            eprintln!("error reading stdin: {}", e);
-            None
-        }
-    }
+    Some((String::new(), Vec::new()))
 }
 
 fn main() {
     let exit_code = run();
     std::process::exit(exit_code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn test_piped_stdin_returns_content() {
+        let positional: Vec<String> = vec![];
+        let result = get_input(&positional, Some("agent opencode \"say hello\""), None, "echo", "");
+        assert_eq!(result, Some(("agent opencode \"say hello\"".to_string(), vec![])));
+    }
+
+    #[test]
+    fn test_piped_stdin_with_positional_args() {
+        let positional: Vec<String> = vec!["arg1".to_string(), "arg2".to_string()];
+        let result = get_input(&positional, Some("agent opencode \"hello\""), None, "echo", "");
+        assert_eq!(result, Some(("agent opencode \"hello\"".to_string(), vec!["arg1".to_string(), "arg2".to_string()])));
+    }
+
+    #[test]
+    fn test_empty_pipe_with_positional() {
+        let positional: Vec<String> = vec!["some_arg".to_string()];
+        let result = get_input(&positional, Some(""), None, "echo", "");
+        assert_eq!(result, Some(("".to_string(), vec!["some_arg".to_string()])));
+    }
+
+    #[test]
+    fn test_empty_pipe_no_positional() {
+        let positional: Vec<String> = vec![];
+        let result = get_input(&positional, Some(""), None, "echo", "");
+        assert_eq!(result, Some(("".to_string(), vec![])));
+    }
+
+    #[test]
+    fn test_no_pipe_reads_file() {
+        let mut tmpfile = std::env::temp_dir();
+        tmpfile.push("ash-test-input-file.ash");
+        let mut f = std::fs::File::create(&tmpfile).unwrap();
+        f.write_all(b"agent opencode \"test\"").unwrap();
+        let positional = vec![tmpfile.to_str().unwrap().to_string()];
+        let result = get_input(&positional, None, None, "echo", "");
+        assert_eq!(result, Some(("agent opencode \"test\"".to_string(), vec![])));
+        std::fs::remove_file(&tmpfile).ok();
+    }
+
+    #[test]
+    fn test_no_pipe_missing_file_returns_none() {
+        let positional = vec!["/nonexistent/path/file.ash".to_string()];
+        let result = get_input(&positional, None, None, "echo", "");
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_piped_stdin_script_is_parsed_and_evaluated() {
+        let positional: Vec<String> = vec![];
+        let (content, args) = get_input(&positional, Some("print \"piped test\""), None, "echo", "").unwrap();
+        let script = parse_str(&content).unwrap();
+        let mut eval = Evaluator::new();
+        eval.set_args(args);
+        let result = eval.eval_script(&script);
+        assert!(result.is_ok(), "eval_script failed: {:?}", result);
+    }
+
+    #[test]
+    fn test_piped_stdin_parse_error_reported() {
+        let positional: Vec<String> = vec![];
+        let (content, _args) = get_input(&positional, Some("invalid {{{ syntax"), None, "echo", "").unwrap();
+        let result = parse_str(&content);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_empty_pipe_script_is_evaluated() {
+        let positional: Vec<String> = vec![];
+        let (content, args) = get_input(&positional, Some(""), None, "echo", "").unwrap();
+        let script = parse_str(&content).unwrap();
+        let mut eval = Evaluator::new();
+        eval.set_args(args);
+        let result = eval.eval_script(&script);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_piped_stdin_with_args_passed_to_script() {
+        let positional = vec!["arg1".to_string(), "arg2".to_string()];
+        let (content, args) = get_input(&positional, Some("\"$1\""), None, "echo", "").unwrap();
+        assert_eq!(content, "\"$1\"");
+        assert_eq!(args, vec!["arg1".to_string(), "arg2".to_string()]);
+        let script = parse_str(&content).unwrap();
+        let mut eval = Evaluator::new();
+        eval.set_args(args);
+        let result = eval.eval_script(&script);
+        assert!(result.is_ok(), "eval_script failed: {:?}", result);
+    }
+
+    #[test]
+    fn test_no_pipe_no_positional_fallthrough() {
+        // When piped_stdin=None, positional=[]:
+        //   - If REPL feature enabled + TTY stdin → REPL starts (calls exit(), can't unit-test)
+        //   - Otherwise → returns ("", [])
+        // This test covers the non-REPL fallthrough (CI stdin may be piped or TTY).
+        let positional: Vec<String> = vec![];
+        if let Some((content, args)) = get_input(&positional, None, None, "echo", "") {
+            assert!(content.is_empty());
+            assert!(args.is_empty());
+        }
+        // If get_input entered REPL, process would have exited and this line unreachable.
+    }
 }
