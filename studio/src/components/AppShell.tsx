@@ -657,8 +657,16 @@ function getNextPrefix(root: TreeNode | null, containerDir: string): string {
   const container = root?.children?.find(
     (c) => c.name.toLowerCase() === containerDir.toLowerCase()
   );
-  const count = container?.children?.length ?? 0;
-  return String(count + 1).padStart(2, "0");
+  const children = container?.children ?? [];
+  let maxPrefix = 0;
+  for (const child of children) {
+    const match = child.name.match(/^(\d+)/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (num > maxPrefix) maxPrefix = num;
+    }
+  }
+  return String(maxPrefix + 1).padStart(2, "0");
 }
 
 function getExistingFileList(root: TreeNode | null, containerDir: string): string[] {
@@ -666,5 +674,7 @@ function getExistingFileList(root: TreeNode | null, containerDir: string): strin
     (c) => c.name.toLowerCase() === containerDir.toLowerCase()
   );
   if (!container?.children) return [];
-  return container.children.map((c) => c.name).sort();
+  return container.children.map((c) => c.name).sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true })
+  );
 }
