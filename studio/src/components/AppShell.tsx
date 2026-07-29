@@ -289,11 +289,23 @@ export function AppShell() {
     return tabs;
   }, [treeRoot]);
 
+  const handleRunActor = useCallback(async (actorPath: string, taskPath?: string) => {
+    if (!activeTabRef.current) return;
+    const tab = activeTabRef.current;
+    const payload: Record<string, unknown> = { actor: actorPath };
+    if (taskPath) payload.task_path = taskPath;
+    try {
+      await fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } catch {}
+  }, []);
+
   let contextMenuItems: MenuItem[] = [];
-  if (menuPos) {
+  if (menuPos && treeRoot) {
     const isRoot = menuPos.path.length === 0;
-    const isLeaf = !menuPos.node.children;
-    const parentName = getParentName(treeRoot, menuPos.path);
     contextMenuItems = [
       { label: "Copy path", action: handleCopyPath },
       { label: "Refresh", action: handleRefresh },
@@ -301,11 +313,14 @@ export function AppShell() {
     if (!isRoot) {
       contextMenuItems.push({ label: "Open in file manager", action: handleOpenInFileManager });
     }
-    if (isLeaf && parentName === "Action-plan") {
-      contextMenuItems.push({ label: "Run", action: () => {}, disabled: true });
-    }
-    if (!isLeaf && !isRoot) {
-      contextMenuItems.push({ label: "Run actors", action: () => {}, disabled: true });
+
+    // Build actor sub-menu from tree data
+    const actorItems = buildActorMenuItems(treeRoot, menuPos.node, menuPos.path, handleRunActor);
+    if (actorItems.length > 0) {
+      contextMenuItems.push({
+        label: "Run Actor ▸",
+        children: actorItems,
+      });
     }
   }
 
@@ -400,4 +415,89 @@ function getParentName(root: TreeNode | null, path: number[]): string | null {
     node = node.children[idx];
   }
   return node.name;
+}
+
+function reconstructTaskPath(root: TreeNode, path: number[], node: TreeNode): string {
+  const parts: string[] = [];
+  let current = root;
+  for (let i = 0; i < path.length; i++) {
+    current = current.children![path[i]];
+    if (i < path.length - 1 || current.children) {
+      parts.push(toDirName(current.name));
+    }
+  }
+  parts.push(node.name);
+  return `.ash/${parts.join("/")}`;
+}
+
+function buildActorMenuItems(
+  treeRoot: TreeNode,
+  node: TreeNode,
+  path: number[],
+  onRunActor: (actorPath: string, taskPath?: string) => void,
+): MenuItem[] {
+  const isContainer = !!node.children;
+  const parentName = getParentName(treeRoot, path);
+
+  // Skip actor menu if right-clicked within the Actors tree itself
+  if (parentName && parentName.toLowerCase() === "actors") return [];
+  if (isContainer && node.name.toLowerCase() === "actors") return [];
+
+  // For container nodes use their own name; for leaf nodes use the parent name
+  let containerName: string | null;
+  if (isContainer) {
+    containerName = toDirName(node.name);
+  } else {
+    if (!parentName) return [];
+    containerName = toDirName(parentName);
+  }
+
+  // Find the Actors node (handle either case)
+  const actorsNode = treeRoot.children?.find((c) => c.name.toLowerCase() === "actors");
+  if (!actorsNode?.children) return [];
+
+  // Build task path if right-clicked on a file (leaf)
+  const taskPath = isContainer ? undefined : reconstructTaskPath(treeRoot, path, node);
+
+  // Find container-specific actor set
+  const containerActors = actorsNode.children.find(
+    (c) => c.name.toLowerCase() === containerName.toLowerCase(),
+  );
+
+  // Find universal actors (common/ and root-level files under actors/)
+  const commonActors = actorsNode.children.find((c) => c.name.toLowerCase() === "common");
+  const rootActors = actorsNode.children.filter((c) => !c.children && c.name.endsWith(".md"));
+
+  const items: MenuItem[] = [];
+
+  function addActors(nodes: TreeNode[], baseActorPath: string) {
+    for (const child of nodes) {
+      if (child.children) {
+        // Multi-step actor (directory) — collapse to single item
+        const name = child.name.replace(/\.md$/i, "");
+        items.push({
+          label: name,
+          action: () => onRunActor(`${baseActorPath}/${name}`, taskPath),
+        });
+      } else if (child.name.endsWith(".md")) {
+        const name = child.name.replace(/\.md$/i, "");
+        items.push({
+          label: name,
+          action: () => onRunActor(`${baseActorPath}/${name}`, taskPath),
+        });
+      }
+    }
+  }
+
+  if (containerActors?.children) {
+    addActors(containerActors.children, `actors/${containerName}`);
+  }
+  if (commonActors?.children) {
+    addActors(commonActors.children, "actors/common");
+  }
+  if (rootActors.length > 0) {
+    addActors(rootActors, "actors");
+  }
+
+  return items;
 }
