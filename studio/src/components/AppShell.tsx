@@ -10,6 +10,7 @@ import { ProjectOpenOverlay } from "./ProjectOpenOverlay";
 import { ConfirmationDialog } from "./ConfirmationDialog";
 import { Sidebar, SidebarTab, getContainersForTab } from "./Sidebar";
 import { RightPanel, HistoryEntry, ProcessEntry } from "./RightPanel";
+import { NewArtifactModal } from "./NewArtifactModal";
 import { ASHD_ORIGIN } from "../config";
 import { openTabSocket, closeTabSocket } from "../ws-client";
 import { toDirName } from "../path-utils";
@@ -52,6 +53,8 @@ export function AppShell() {
   const [contentRefreshKey, setContentRefreshKey] = useState(0);
   const [processes, setProcesses] = useState<ProcessEntry[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [newArtifactType, setNewArtifactType] = useState<string | null>(null);
+  const [newArtifactContainer, setNewArtifactContainer] = useState("");
   const cleanupsRef = useRef<Map<string, () => void>>(new Map());
 
   useEffect(() => {
@@ -359,15 +362,71 @@ export function AppShell() {
     } catch {}
   }, []);
 
+  const handleNewArtifactSubmit = useCallback(async (description: string) => {
+    const tab = activeTabRef.current;
+    if (!tab || !newArtifactType) return;
+    const container = artifactToContainer(newArtifactType);
+    const existingFiles = getExistingFileList(tab.treeRoot, container);
+    const nextPrefix = getNextPrefix(tab.treeRoot, container);
+    const instruction = [
+      `Create a new ${newArtifactType} artifact in the ${container}/ directory.`,
+      "",
+      `User description: ${description}`,
+      "",
+      existingFiles.length > 0
+        ? `Existing files in ${container}/:\n${existingFiles.map((f) => `- ${f}`).join("\n")}`
+        : `The ${container}/ directory is empty — use prefix ${nextPrefix}.`,
+      "",
+      `Name the new file ${nextPrefix}-<descriptive-name>.md.`,
+    ].join("\n");
+
+    try {
+      const res = await fetch(
+        `${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/instruct`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ instruction, path: container }),
+        }
+      );
+      if (!res.ok) throw new Error(await res.text().catch(() => "Request failed"));
+    } catch {
+      throw new Error("Failed to dispatch instruction");
+    }
+  }, [newArtifactType]);
+
+  const handleNewArtifactOpen = useCallback((type: string) => {
+    const container = artifactToContainer(type);
+    setNewArtifactType(type);
+    setNewArtifactContainer(container);
+  }, []);
+
+  const handleNewArtifactClose = useCallback(() => {
+    setNewArtifactType(null);
+    setNewArtifactContainer("");
+  }, []);
+
   let contextMenuItems: MenuItem[] = [];
   if (menuPos && treeRoot) {
     const isRoot = menuPos.path.length === 0;
+    const isContainer = !!menuPos.node.children;
     contextMenuItems = [
       { label: "Copy path", action: handleCopyPath },
       { label: "Refresh", action: handleRefresh },
     ];
     if (!isRoot) {
       contextMenuItems.push({ label: "Open in file manager", action: handleOpenInFileManager });
+    }
+
+    // "New" sub-menu for container nodes and project root
+    if (isRoot || (isContainer && menuPos.node.name.toLowerCase() !== "actors")) {
+      contextMenuItems.push({
+        label: "New ▸",
+        children: ARTIFACT_TYPES.map((type) => ({
+          label: type,
+          action: () => handleNewArtifactOpen(type),
+        })),
+      });
     }
 
     // Build actor sub-menu from tree data
@@ -463,6 +522,15 @@ export function AppShell() {
             setConfirmBarePath(null);
           }}
           onCancel={() => setConfirmBarePath(null)}
+        />
+      )}
+
+      {newArtifactType && (
+        <NewArtifactModal
+          artifactType={newArtifactType}
+          container={newArtifactContainer}
+          onClose={handleNewArtifactClose}
+          onSubmit={handleNewArtifactSubmit}
         />
       )}
     </div>
@@ -573,4 +641,30 @@ function buildActorMenuItems(
   }
 
   return items;
+}
+
+const ARTIFACT_TYPES = ["Goal", "Design", "Plan", "Actor", "Observation"] as const;
+
+function artifactToContainer(type: string): string {
+  switch (type) {
+    case "Plan": return "master-plan";
+    case "Observation": return "observations";
+    default: return type.toLowerCase();
+  }
+}
+
+function getNextPrefix(root: TreeNode | null, containerDir: string): string {
+  const container = root?.children?.find(
+    (c) => c.name.toLowerCase() === containerDir.toLowerCase()
+  );
+  const count = container?.children?.length ?? 0;
+  return String(count + 1).padStart(2, "0");
+}
+
+function getExistingFileList(root: TreeNode | null, containerDir: string): string[] {
+  const container = root?.children?.find(
+    (c) => c.name.toLowerCase() === containerDir.toLowerCase()
+  );
+  if (!container?.children) return [];
+  return container.children.map((c) => c.name).sort();
 }
