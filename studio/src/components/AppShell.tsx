@@ -9,6 +9,7 @@ import { StatusBar } from "./StatusBar";
 import { ProjectOpenOverlay } from "./ProjectOpenOverlay";
 import { ConfirmationDialog } from "./ConfirmationDialog";
 import { Sidebar, SidebarTab, getContainersForTab } from "./Sidebar";
+import { RightPanel, HistoryEntry, ProcessEntry } from "./RightPanel";
 import { ASHD_ORIGIN } from "../config";
 import { openTabSocket, closeTabSocket } from "../ws-client";
 import { toDirName } from "../path-utils";
@@ -46,7 +47,11 @@ export function AppShell() {
   const [showOverlay, setShowOverlay] = useState(false);
   const [confirmBarePath, setConfirmBarePath] = useState<string | null>(null);
   const [treeWidth, setTreeWidth] = useState(260);
+  const [rightCollapsed, setRightCollapsed] = useState(true);
+  const [rightWidth, setRightWidth] = useState(300);
   const [contentRefreshKey, setContentRefreshKey] = useState(0);
+  const [processes, setProcesses] = useState<ProcessEntry[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const cleanupsRef = useRef<Map<string, () => void>>(new Map());
 
   useEffect(() => {
@@ -160,6 +165,23 @@ export function AppShell() {
     document.addEventListener("mousemove", onMouseMove);
     document.addEventListener("mouseup", onMouseUp);
   }, [treeWidth]);
+
+  const handleRightResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = rightWidth;
+    const onMouseMove = (ev: MouseEvent) => {
+      const delta = startX - ev.clientX;
+      const newWidth = Math.max(180, Math.min(600, startWidth + delta));
+      setRightWidth(newWidth);
+    };
+    const onMouseUp = () => {
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseup", onMouseUp);
+    };
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mouseup", onMouseUp);
+  }, [rightWidth]);
 
   const activeTab = snapshot.tabs.find((t) => t.id === snapshot.activeTabId);
   const activeTabRef = useRef(activeTab);
@@ -296,6 +318,47 @@ export function AppShell() {
     } catch {}
   }, []);
 
+  const handleRightToggle = useCallback(() => {
+    setRightCollapsed((c) => !c);
+  }, []);
+
+  const handleInspect = useCallback((taskId: string) => {
+    if (!activeTabRef.current?.treeRoot) return;
+    const findNode = (node: TreeNode): number[] | null => {
+      if (node.last_run?.task_id === taskId) return [];
+      if (!node.children) return null;
+      for (let i = 0; i < node.children.length; i++) {
+        const found = findNode(node.children[i]);
+        if (found !== null) return [i, ...found];
+      }
+      return null;
+    };
+    const path = findNode(activeTabRef.current.treeRoot);
+    if (path !== null && activeTabRef.current) {
+      store.setActiveSelection(activeTabRef.current.id, path);
+    }
+  }, []);
+
+  const handlePause = useCallback((taskId: string) => {
+    console.warn("Pause not implemented", taskId);
+  }, []);
+
+  const handleResume = useCallback((taskId: string) => {
+    console.warn("Resume not implemented", taskId);
+  }, []);
+
+  const handleTerminate = useCallback(async (taskId: string) => {
+    const tab = activeTabRef.current;
+    if (!tab) return;
+    try {
+      await fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cancel_task_id: taskId }),
+      });
+    } catch {}
+  }, []);
+
   let contextMenuItems: MenuItem[] = [];
   if (menuPos && treeRoot) {
     const isRoot = menuPos.path.length === 0;
@@ -318,10 +381,15 @@ export function AppShell() {
   }
 
   return (
-    <div
-      className="app-shell"
-      style={{ "--tree-width": `${treeWidth}px`, "--sidebar-width": "48px" } as React.CSSProperties}
-    >
+      <div
+        className="app-shell"
+        style={{
+          "--tree-width": `${treeWidth}px`,
+          "--sidebar-width": "48px",
+          "--right-resize": rightCollapsed ? "0px" : "4px",
+          "--right-width": rightCollapsed ? "0px" : `${rightWidth}px`,
+        } as React.CSSProperties}
+      >
       {!snapshot.ashdConnected && activeTab && (
         <div className="ashd-unavailable-banner">
           ashd unavailable — retrying…
@@ -338,6 +406,7 @@ export function AppShell() {
         onSwitchTab={handleSwitchTab}
         onCloseTab={handleCloseTab}
         onNewProject={handleNewProject}
+        onToggleRightPanel={handleRightToggle}
       />
       <div className="tree-panel">
         {treeEl}
@@ -348,6 +417,17 @@ export function AppShell() {
         selectionPath={selectionPath}
         projectId={projectId}
         contentRefreshKey={contentRefreshKey}
+      />
+      {!rightCollapsed && <div className="resize-handle resize-handle--right" onMouseDown={handleRightResizeMouseDown} />}
+      <RightPanel
+        history={history}
+        processes={processes}
+        collapsed={rightCollapsed}
+        onToggleCollapse={handleRightToggle}
+        onInspect={handleInspect}
+        onPause={handlePause}
+        onResume={handleResume}
+        onTerminate={handleTerminate}
       />
       <StatusBar
         projectPath={statusPath}

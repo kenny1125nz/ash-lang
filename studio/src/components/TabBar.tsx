@@ -7,9 +7,10 @@ interface TabBarProps {
   onSwitchTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onNewProject: () => void;
+  onToggleRightPanel: () => void;
 }
 
-export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onNewProject }: TabBarProps) {
+export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onNewProject, onToggleRightPanel }: TabBarProps) {
   return (
     <div className="tab-bar">
       <div className="tabs-container">
@@ -35,6 +36,9 @@ export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onNewProjec
       </div>
       <button className="tab-new" onClick={onNewProject} title="Open project">
         +
+      </button>
+      <button className="tab-right-toggle" onClick={onToggleRightPanel} title="Toggle right panel">
+        ☰
       </button>
     </div>
   );

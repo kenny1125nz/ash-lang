@@ -31,12 +31,12 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-columns: var(--sidebar-width, 0px) var(--tree-width, 260px) 4px 1fr;
+  grid-template-columns: var(--sidebar-width, 0px) var(--tree-width, 260px) 4px 1fr var(--right-resize, 0px) var(--right-width, 0px);
   grid-template-rows: 35px 1fr 22px;
   grid-template-areas:
-    "sidebar tabbar   tabbar   tabbar"
-    "sidebar tree     resize   content"
-    "sidebar status   status   status";
+    "sidebar tabbar   tabbar   tabbar   tabbar   tabbar"
+    "sidebar tree     resize   content  rresize  right"
+    "sidebar status   status   status   status   status";
   height: 100vh;
 }
 
@@ -109,6 +109,26 @@ body {
   color: var(--fg-primary);
 }
 
+.tab-right-toggle {
+  background: none;
+  border: none;
+  color: var(--fg-secondary);
+  cursor: pointer;
+  font-size: 16px;
+  padding: 0 10px;
+  height: 35px;
+  line-height: 35px;
+  flex-shrink: 0;
+}
+
+.tab-right-toggle:hover {
+  color: var(--fg-primary);
+}
+
+.tab-right-toggle--active {
+  color: var(--accent);
+}
+
 .tree-panel {
   grid-area: tree;
   background: var(--bg-secondary);
@@ -129,8 +149,8 @@ body {
   background: var(--accent);
 }
 
-.resize-handle:hover {
-  background: var(--accent);
+.resize-handle--right {
+  grid-area: rresize;
 }
 
 .main-content {
@@ -145,6 +165,232 @@ body {
 .placeholder-text {
   color: var(--fg-muted);
   font-size: 14px;
+}
+
+/* Right panel */
+
+.right-panel {
+  grid-area: right;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.right-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  height: 35px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.right-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.right-panel-close {
+  background: none;
+  border: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.right-panel-close:hover {
+  color: var(--fg-primary);
+}
+
+.right-panel-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.right-panel-tab {
+  flex: 1;
+  padding: 6px 8px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--fg-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.right-panel-tab:hover {
+  color: var(--fg-primary);
+}
+
+.right-panel-tab--active {
+  color: var(--fg-primary);
+  border-bottom-color: var(--accent);
+}
+
+.right-panel-content {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.right-panel-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.right-panel-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+/* History entries */
+
+.right-history-entry {
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+}
+
+.right-history-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.right-history-outcome {
+  font-size: 12px;
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+  margin-top: 1px;
+}
+
+.right-history-outcome--passed {
+  color: #4ec9b0;
+}
+
+.right-history-outcome--failed {
+  color: #f44747;
+}
+
+.right-history-outcome--running {
+  color: #3794ff;
+}
+
+.right-history-instruction {
+  flex: 1;
+  font-size: 12px;
+  color: var(--fg-primary);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.right-history-expand {
+  font-size: 11px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.right-history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  padding-left: 20px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.right-history-steps {
+  margin-top: 4px;
+  padding-left: 20px;
+}
+
+.right-history-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 2px 0;
+  color: var(--fg-secondary);
+}
+
+.right-history-step-icon {
+  width: 14px;
+  text-align: center;
+  font-size: 11px;
+}
+
+.right-history-step-name {
+  flex: 1;
+}
+
+.right-history-step-duration {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Process entries */
+
+.right-process-entry {
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+}
+
+.right-process-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.right-process-status {
+  font-size: 12px;
+  width: 14px;
+  text-align: center;
+}
+
+.right-process-status--running {
+  color: #3794ff;
+}
+
+.right-process-status--paused {
+  color: #cca700;
+}
+
+.right-process-taskid {
+  font-size: 12px;
+  color: var(--fg-primary);
+  font-family: inherit;
+}
+
+.right-process-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.right-process-controls {
+  display: flex;
+  gap: 4px;
 }
 
 .status-bar {
