@@ -7,22 +7,13 @@ use serde_json::json;
 
 use crate::execution_state::{load_execution_store, LastRun};
 
-pub const CANONICAL_CONTAINERS: &[&str] = &[
+const SCAFFOLD_CONTAINERS: &[&str] = &[
     "goal",
     "design",
     "master-plan",
     "action-plan",
     "quality",
     "actors",
-];
-
-pub const CONTAINER_DISPLAY_NAMES: &[&str] = &[
-    "Goal",
-    "Design",
-    "Master-plan",
-    "Action-plan",
-    "Quality",
-    "Actors",
 ];
 
 #[derive(Debug, Default, Serialize)]
@@ -169,7 +160,7 @@ pub fn scaffold_project(project_root: &Path) -> Result<(), String> {
     }
     std::fs::create_dir_all(&ash_path)
         .map_err(|e| format!("failed to create .ash/ directory: {}", e))?;
-    for container in CANONICAL_CONTAINERS {
+    for container in SCAFFOLD_CONTAINERS {
         std::fs::create_dir_all(ash_path.join(container))
             .map_err(|e| format!("failed to create .ash/{}/: {}", container, e))?;
     }
@@ -186,23 +177,42 @@ pub fn scaffold_project(project_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn derive_display_name(dir_name: &str) -> String {
+    debug_assert!(!dir_name.is_empty(), "dir_name should not be empty");
+    let mut chars = dir_name.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(c) => c.to_uppercase().to_string() + chars.as_str(),
+    }
+}
+
+fn dir_has_subdirectories(dir: &Path) -> Result<bool, String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("failed to read directory {:?}: {}", dir, e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("failed to read entry in {:?}: {}", dir, e))?;
+        if entry.path().is_dir() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn annotate_tree(
     node: &mut TreeNode,
-    container_name: &str,
+    base_rel_path: &str,
     store: &crate::execution_state::ExecutionStore,
 ) {
     if let Some(ref mut children) = node.children {
         for child in children.iter_mut() {
-            let next_container = if child.children.is_some() {
-                child.name.clone()
-            } else {
-                container_name.to_string()
-            };
-            annotate_tree(child, &next_container, store);
+            let child_path = format!("{}/{}", base_rel_path, child.name);
+            annotate_tree(child, &child_path, store);
         }
-    } else if container_name == "Action-plan" || container_name == "action-plan" {
-        let rel_path = format!(".ash/action-plan/{}", node.name);
-        if let Some((status, last_run)) = store.status_for_path(&rel_path) {
+    } else {
+        // Lowercase the constructed path to match execution store entries,
+        // which use actual filesystem paths (always lowercase).
+        let lc_path = base_rel_path.to_lowercase();
+        if let Some((status, last_run)) = store.status_for_path(&lc_path) {
             node.status = Some(status);
             node.last_run = last_run;
         }
@@ -218,20 +228,27 @@ pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| project_root.to_string_lossy().to_string());
+
+    let mut entries: Vec<_> = std::fs::read_dir(&ash_path)
+        .map_err(|e| format!("failed to read .ash/ directory: {}", e))?
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().is_dir())
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+
     let mut containers = Vec::new();
-    for (dir_name, display_name) in CANONICAL_CONTAINERS.iter().zip(CONTAINER_DISPLAY_NAMES.iter())
-    {
-        let container_path = ash_path.join(dir_name);
-        if !container_path.is_dir() {
-            continue; // Skip absent containers
-        }
-        let children = if *dir_name == "actors" || *dir_name == "action-plan" {
+    for entry in entries {
+        let dir_name = entry.file_name().to_string_lossy().to_string();
+        let container_path = ash_path.join(&dir_name);
+        let children = if dir_has_subdirectories(&container_path)? {
             list_actor_tree(&container_path)?
         } else {
             list_md_files(&container_path)?
         };
-        containers.push(TreeNode::container(display_name, children));
+        let display_name = derive_display_name(&dir_name);
+        containers.push(TreeNode::container(&display_name, children));
     }
+
     Ok(TreeNode {
         name: root_name,
         children: Some(containers),
@@ -416,14 +433,12 @@ mod tests {
         let containers = tree.children.as_ref().expect("root should have children");
         assert_eq!(containers.len(), 6, "should have 6 containers");
 
-        let goal = &containers[0];
-        assert_eq!(goal.name, "Goal");
+        let goal = containers.iter().find(|c| c.name == "Goal").expect("Goal container");
         let goal_children = goal.children.as_ref().expect("Goal should have children");
         assert_eq!(goal_children.len(), 1);
         assert_eq!(goal_children[0].name, "01-vision.md");
 
-        let design = &containers[1];
-        assert_eq!(design.name, "Design");
+        let design = containers.iter().find(|c| c.name == "Design").expect("Design container");
         let design_children = design.children.as_ref().expect("Design should have children");
         assert_eq!(design_children.len(), 2);
         assert_eq!(design_children[0].name, "01-ui-ux.md");
@@ -444,8 +459,7 @@ mod tests {
         let tree = build_tree(&tmp).expect("tree should be built");
         let containers = tree.children.as_ref().expect("root should have children");
         assert_eq!(containers.len(), 6);
-        let goal = &containers[0];
-        assert_eq!(goal.name, "Goal");
+        let goal = containers.iter().find(|c| c.name == "Goal").expect("Goal container");
         let goal_children = goal.children.as_ref().expect("Goal should have children");
         assert!(goal_children.is_empty());
 
@@ -478,7 +492,7 @@ mod tests {
 
         let tree = build_tree(&tmp).expect("tree should be built");
         let containers = tree.children.as_ref().expect("root should have children");
-        let goal = &containers[0];
+        let goal = containers.iter().find(|c| c.name == "Goal").expect("Goal container");
         let goal_children = goal.children.as_ref().expect("Goal should have children");
         assert_eq!(goal_children.len(), 3);
         assert_eq!(goal_children[0].name, "01-first.md");
@@ -498,7 +512,7 @@ mod tests {
 
         let ash = tmp.join(".ash");
         assert!(ash.exists());
-        for container in CANONICAL_CONTAINERS {
+        for container in SCAFFOLD_CONTAINERS {
             let path = ash.join(container);
             assert!(path.exists(), "container {:?} should exist", path);
             assert!(path.is_dir(), "container {:?} should be a directory", path);
@@ -634,10 +648,10 @@ mod tests {
 
         let tree = build_tree(&tmp).expect("rebuild tree");
         let containers = tree.children.as_ref().expect("root should have children");
-        assert_eq!(containers[0].name, "Goal");
-        assert_eq!(containers[0].children.as_ref().unwrap().len(), 1);
-        assert_eq!(containers[1].name, "Design");
-        assert_eq!(containers[1].children.as_ref().unwrap().len(), 1);
+        let goal = containers.iter().find(|c| c.name == "Goal").expect("Goal container");
+        assert_eq!(goal.children.as_ref().unwrap().len(), 1);
+        let design = containers.iter().find(|c| c.name == "Design").expect("Design container");
+        assert_eq!(design.children.as_ref().unwrap().len(), 1);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -739,7 +753,8 @@ mod tests {
         assert_eq!(containers.len(), 6);
 
         // Check that file nodes have no "children" key
-        let goal_children = containers[0]["children"].as_array().unwrap();
+        let goal = containers.iter().find(|c| c["name"].as_str().unwrap() == "Goal").expect("Goal container");
+        let goal_children = goal["children"].as_array().unwrap();
         if !goal_children.is_empty() {
             let file_node = &goal_children[0];
             assert!(file_node.is_object());
@@ -945,9 +960,94 @@ mod tests {
         let json = serde_json::to_value(&tree).expect("serialize");
         let containers = json["children"].as_array().unwrap();
         assert_eq!(containers.len(), 2);
-        assert_eq!(containers[0]["name"].as_str().unwrap(), "Goal");
-        assert_eq!(containers[1]["name"].as_str().unwrap(), "Design");
+        assert!(containers.iter().any(|c| c["name"].as_str().unwrap() == "Goal"));
+        assert!(containers.iter().any(|c| c["name"].as_str().unwrap() == "Design"));
         assert!(containers.iter().all(|c| c["name"].as_str().unwrap() != "Actors"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_dynamic_container_discovery() {
+        let tmp = std::env::temp_dir().join("ashd-test-dynamic-discovery");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ash = tmp.join(".ash");
+        std::fs::create_dir_all(ash.join("goal")).unwrap();
+        std::fs::create_dir_all(ash.join("design")).unwrap();
+        std::fs::create_dir_all(ash.join("observations")).unwrap();
+        std::fs::create_dir_all(ash.join("extra-thing")).unwrap();
+
+        let tree = build_tree(&tmp).expect("tree should build");
+        let containers = tree.children.as_ref().expect("root should have children");
+        assert_eq!(containers.len(), 4);
+
+        let names: Vec<&str> = containers.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"Goal"));
+        assert!(names.contains(&"Design"));
+        assert!(names.contains(&"Observations"));
+        assert!(names.contains(&"Extra-thing"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_auto_detect_recursive_vs_flat() {
+        let tmp = std::env::temp_dir().join("ashd-test-auto-detect");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let ash = tmp.join(".ash");
+
+        // actors/ has subdirectory (recursive structure)
+        std::fs::create_dir_all(ash.join("actors").join("common")).unwrap();
+        std::fs::write(ash.join("actors").join("common").join("01-archive.md"), "x").unwrap();
+        std::fs::write(ash.join("actors").join("01-export.md"), "x").unwrap();
+
+        // observations/ has only .md files (flat structure)
+        std::fs::create_dir_all(ash.join("observations")).unwrap();
+        std::fs::write(ash.join("observations").join("01-note.md"), "y").unwrap();
+        std::fs::write(ash.join("observations").join("02-thought.md"), "z").unwrap();
+
+        let tree = build_tree(&tmp).expect("tree should build");
+        let containers = tree.children.as_ref().expect("root should have children");
+
+        // actors should be recursive (children with grandchildren)
+        let actors = containers.iter().find(|c| c.name == "Actors").expect("Actors container");
+        assert!(actors.children.is_some(), "Actors should have children");
+        let common = actors.children.as_ref().unwrap().iter().find(|c| c.name == "common").expect("common subdirectory");
+        assert!(common.children.is_some(), "common should have children (recursive)");
+
+        // observations should be flat (direct .md children)
+        let observations = containers.iter().find(|c| c.name == "Observations").expect("Observations container");
+        assert!(observations.children.is_some(), "Observations should have children");
+        for child in observations.children.as_ref().unwrap() {
+            assert!(child.children.is_none(), "observations children should be flat (no subdirs)");
+            assert!(child.name.ends_with(".md"), "observations children should be .md files");
+        }
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_scaffolding_produces_six_known_containers() {
+        let tmp = std::env::temp_dir().join("ashd-test-scaffold-six");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        scaffold_project(&tmp).expect("scaffold should succeed");
+        let tree = build_tree(&tmp).expect("build tree should succeed");
+
+        let containers = tree.children.as_ref().expect("root should have children");
+        assert_eq!(containers.len(), 6, "scaffolding should produce exactly 6 containers");
+
+        let expected = ["Goal", "Design", "Master-plan", "Action-plan", "Quality", "Actors"];
+        for name in &expected {
+            assert!(
+                containers.iter().any(|c| c.name == *name),
+                "expected container {} not found",
+                name
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

@@ -104,7 +104,7 @@ async fn get_project_tree(
     };
     match build_tree(&path) {
         Ok(mut tree) => {
-            annotate_tree(&mut tree, "", &state.execution_store);
+            annotate_tree(&mut tree, ".ash", &state.execution_store);
             Json(tree).into_response()
         }
         Err(e) => err_json(StatusCode::NOT_FOUND, e).into_response(),
@@ -1308,20 +1308,19 @@ mod tests {
         // Build tree and annotate with empty store
         let mut tree = crate::projects::build_tree(&tmp).expect("tree should build");
         let store = crate::execution_state::ExecutionStore::new();
-        crate::projects::annotate_tree(&mut tree, "", &store);
+        crate::projects::annotate_tree(&mut tree, ".ash", &store);
 
         // Walk the tree and check action-plan leaves have no status
-        fn check(tree: &crate::projects::TreeNode, container: &str) {
-            if tree.children.is_some() {
-                let name = tree.name.clone();
-                for child in tree.children.as_ref().unwrap() {
-                    check(child, &name);
+        fn check(tree: &crate::projects::TreeNode) {
+            if let Some(ref children) = tree.children {
+                for child in children {
+                    check(child);
                 }
-            } else if container == "Action-plan" {
-                assert!(tree.status.is_none(), "action plan leaf should have no status on clean project");
+            } else if tree.name.ends_with(".md") {
+                assert!(tree.status.is_none(), "leaf should have no status on clean project");
             }
         }
-        check(&tree, "");
+        check(&tree);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1354,23 +1353,20 @@ mod tests {
 
         // Check tree shows pending
         let mut tree = crate::projects::build_tree(&tmp).unwrap();
-        crate::projects::annotate_tree(&mut tree, "", &exec_store);
-        fn find_status(tree: &crate::projects::TreeNode, container: &str) -> Option<String> {
-            if tree.children.is_some() {
-                for child in tree.children.as_ref().unwrap() {
-                    let name = tree.name.clone();
-                    if let Some(s) = find_status(child, &name) {
+        crate::projects::annotate_tree(&mut tree, ".ash", &exec_store);
+        fn find_status(tree: &crate::projects::TreeNode) -> Option<String> {
+            if let Some(ref children) = tree.children {
+                for child in children {
+                    if let Some(s) = find_status(child) {
                         return Some(s);
                     }
                 }
                 None
-            } else if container == "Action-plan" {
-                tree.status.clone()
             } else {
-                None
+                tree.status.clone()
             }
         }
-        assert_eq!(find_status(&tree, "").as_deref(), Some("pending"));
+        assert_eq!(find_status(&tree).as_deref(), Some("pending"));
 
         // Update to running
         let mut s = exec_store.get("t1").unwrap();
@@ -1379,8 +1375,8 @@ mod tests {
         exec_store.set(s);
 
         let mut tree = crate::projects::build_tree(&tmp).unwrap();
-        crate::projects::annotate_tree(&mut tree, "", &exec_store);
-        assert_eq!(find_status(&tree, "").as_deref(), Some("running"));
+        crate::projects::annotate_tree(&mut tree, ".ash", &exec_store);
+        assert_eq!(find_status(&tree).as_deref(), Some("running"));
 
         // Update to passed
         let mut s = exec_store.get("t1").unwrap();
@@ -1390,8 +1386,8 @@ mod tests {
         exec_store.set(s);
 
         let mut tree = crate::projects::build_tree(&tmp).unwrap();
-        crate::projects::annotate_tree(&mut tree, "", &exec_store);
-        assert_eq!(find_status(&tree, "").as_deref(), Some("passed"));
+        crate::projects::annotate_tree(&mut tree, ".ash", &exec_store);
+        assert_eq!(find_status(&tree).as_deref(), Some("passed"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
