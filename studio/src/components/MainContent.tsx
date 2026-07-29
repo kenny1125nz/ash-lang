@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect } from "react";
 import { TreeNode } from "../types";
 import { SectionNode } from "../markdown/parser";
 import { store } from "../store/store";
@@ -129,6 +129,7 @@ export function MainContent({
 }: MainContentProps) {
   const [contentState, setContentState] = useState<ContentState>({ kind: "idle" });
   const prevKeyRef = useRef("");
+  const scrollPosRef = useRef(0);
 
   const [selectedSection, setSelectedSection] = useState<SectionNode | null>(null);
   const [showInstructBox, setShowInstructBox] = useState(false);
@@ -186,6 +187,18 @@ export function MainContent({
   );
 
   useEffect(() => {
+    prevKeyRef.current = "";
+  }, [contentRefreshKey]);
+
+  useLayoutEffect(() => {
+    const viewer = document.querySelector(".markdown-viewer");
+    if (viewer && scrollPosRef.current > 0) {
+      viewer.scrollTop = scrollPosRef.current;
+      scrollPosRef.current = 0;
+    }
+  }, [contentState]);
+
+  useEffect(() => {
     if (!treeRoot || selectionPath.length === 0) {
       setContentState({ kind: "idle" });
       return;
@@ -193,6 +206,10 @@ export function MainContent({
     const key = JSON.stringify(selectionPath);
     if (key === prevKeyRef.current) return;
     prevKeyRef.current = key;
+    if (contentRefreshKey > 0) {
+      const viewer = document.querySelector(".markdown-viewer");
+      if (viewer) scrollPosRef.current = viewer.scrollTop;
+    }
     const paths = getFetchPaths(treeRoot, selectionPath);
     if (paths.length === 0) {
       setContentState({ kind: "idle" });

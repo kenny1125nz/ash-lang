@@ -39,6 +39,22 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    fetch(`${ASHD_ORIGIN}/projects`)
+      .then((res) => res.ok ? res.json() : [])
+      .then((projects: any[]) => {
+        if (cancelled || !Array.isArray(projects)) return;
+        for (const p of projects) {
+          if (p.id && p.tree) {
+            store.addTab(p.id, p.tree);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
     const tabs = snapshot.tabs;
     const cleanupMap = cleanupsRef.current;
     for (const tab of tabs) {
@@ -216,7 +232,7 @@ export function AppShell() {
   let projectId = "";
 
   if (activeTab) {
-    statusPath = activeTab.projectPath;
+    statusPath = activeTab.treeRoot?.name || activeTab.projectPath;
     projectId = activeTab.projectPath;
     treeRoot = activeTab.treeRoot;
     selectionPath = activeTab.activeSelection || [];

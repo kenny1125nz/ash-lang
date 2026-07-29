@@ -3,7 +3,26 @@ import mermaid from "mermaid";
 import { SectionNode, parseSections, getSectionByPath } from "../markdown/parser";
 import { renderMarkdown } from "../markdown/renderer";
 
-mermaid.initialize({ startOnLoad: false });
+mermaid.initialize({
+  startOnLoad: false,
+  theme: "dark",
+  themeVariables: {
+    primaryColor: "#2d2d2d",
+    primaryTextColor: "#cccccc",
+    primaryBorderColor: "#3c3c3c",
+    lineColor: "#858585",
+    secondaryColor: "#252526",
+    tertiaryColor: "#1e1e1e",
+    background: "#1e1e1e",
+    mainBkg: "#2d2d2d",
+    nodeBorder: "#3c3c3c",
+    clusterBkg: "#252526",
+    clusterBorder: "#3c3c3c",
+    titleColor: "#cccccc",
+    edgeLabelBackground: "#252526",
+    nodeTextColor: "#cccccc",
+  },
+});
 
 interface MarkdownViewerProps {
   content: string;
@@ -90,13 +109,6 @@ function extractBody(content: string, section: SectionNode): string {
   return lines.slice(startIdx, bodyEndIdx + 1).join("\n");
 }
 
-function preprocessMermaid(text: string): string {
-  return text.replace(
-    /```mermaid\n([\s\S]*?)```/g,
-    (_, diagram) => `<div class="mermaid">${diagram.trim()}</div>`
-  );
-}
-
 function renderHeading(level: number, text: string): React.ReactNode {
   const Tag = `h${level}` as keyof JSX.IntrinsicElements;
   return <Tag className="markdown-heading">{text}</Tag>;
@@ -118,7 +130,7 @@ function SectionRenderer({
   const selected = isSelected(path, selectedPath);
   const bodyText = useMemo(() => extractBody(content, section), [content, section]);
   const bodyHtml = useMemo(
-    () => renderMarkdown(preprocessMermaid(bodyText)),
+    () => renderMarkdown(bodyText),
     [bodyText]
   );
 

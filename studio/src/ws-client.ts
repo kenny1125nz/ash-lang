@@ -34,7 +34,8 @@ export function openTabSocket(
       try {
         const data = JSON.parse(event.data);
         if (data.op === "update" && data.path) {
-          store.setContentCache(data.path, data.value);
+          const cacheKey = cachePath(projectId, data.path);
+          store.setContentCache(cacheKey, data.value);
           if (store.getState().activeTabId === tabId) {
             onRefresh();
           }
@@ -43,6 +44,8 @@ export function openTabSocket(
           if (store.getState().activeTabId === tabId) {
             onRefresh();
           }
+        } else if (data.op === "tree") {
+          handleTreeOp(tabId, data, onRefresh);
         }
       } catch {
         // ignore malformed messages
@@ -106,6 +109,100 @@ export async function handleReconnect(
   }
 
   onRefresh();
+}
+
+function cachePath(projectId: string, path: string): string {
+  return `${projectId}::${path}`;
+}
+
+const DIR_TO_DISPLAY: Record<string, string> = {
+  goal: "Goal",
+  design: "Design",
+  "master-plan": "Master-plan",
+  "action-plan": "Action-plan",
+  quality: "Quality",
+  actors: "Actors",
+};
+
+function resolveTreeSegments(relPath: string): string[] | null {
+  const parts = relPath.split("/").filter(Boolean);
+  if (parts[0] !== ".ash" || parts.length < 2) return null;
+  const display = DIR_TO_DISPLAY[parts[1]];
+  if (!display) return null;
+  return [display, ...parts.slice(2)];
+}
+
+function cloneNode(
+  root: TreeNode,
+  segments: string[],
+  fn: (node: TreeNode) => TreeNode | null,
+): TreeNode {
+  if (segments.length === 0) return fn(root);
+  if (!root.children) return root;
+  return {
+    ...root,
+    children: root.children.flatMap((child) => {
+      if (child.name.toLowerCase() !== segments[0].toLowerCase()) return [child];
+      const updated = cloneNode(child, segments.slice(1), fn);
+      return updated ? [updated] : [];
+    }),
+  };
+}
+
+function applyDelete(root: TreeNode, relPath: string): TreeNode {
+  const segs = resolveTreeSegments(relPath);
+  if (!segs) return root;
+  const targetName = segs[segs.length - 1];
+  const parentSegs = segs.slice(0, -1);
+  return cloneNode(root, parentSegs, (node) => {
+    if (!node.children) return node;
+    return {
+      ...node,
+      children: node.children.filter((c) => c.name !== targetName),
+    };
+  });
+}
+
+function applyRename(root: TreeNode, oldRelPath: string, newRelPath: string): TreeNode {
+  const segs = resolveTreeSegments(oldRelPath);
+  if (!segs) return root;
+  const newName = newRelPath.split("/").pop() || "";
+  return cloneNode(root, segs, (node) => ({ ...node, name: newName }));
+}
+
+function applyCreate(root: TreeNode, relPath: string, newNode: TreeNode): TreeNode {
+  const segs = resolveTreeSegments(relPath);
+  if (!segs) return root;
+  const targetName = segs[segs.length - 1];
+  const parentSegs = segs.slice(0, -1);
+  return cloneNode(root, parentSegs, (node) => {
+    const children = [...(node.children || [])];
+    const exists = children.some((c) => c.name === targetName);
+    if (exists) return node;
+    children.push(newNode);
+    children.sort((a, b) => a.name.localeCompare(b.name));
+    return { ...node, children };
+  });
+}
+
+function handleTreeOp(tabId: string, data: any, onRefresh: () => void) {
+  const root = store.getState().tabs.find((t) => t.id === tabId)?.treeRoot ?? null;
+  if (!root) return;
+
+  let updated: TreeNode | null = null;
+  if (data.action === "rename" && data.path && data.newPath) {
+    updated = applyRename(root, data.path, data.newPath);
+  } else if (data.action === "create" && data.path && data.node) {
+    updated = applyCreate(root, data.path, data.node);
+  } else if (data.action === "delete" && data.path) {
+    updated = applyDelete(root, data.path);
+  }
+
+  if (updated) {
+    store.setTreeRoot(tabId, updated);
+    store.clearContentCache();
+    onRefresh();
+  }
 }
 
 export function closeTabSocket(tabId: string) {

@@ -90,6 +90,10 @@ impl ProjectStore {
     pub fn get(&self, id: &str) -> Option<PathBuf> {
         self.projects.lock().unwrap().get(id).cloned()
     }
+
+    pub fn all(&self) -> HashMap<String, PathBuf> {
+        self.projects.lock().unwrap().clone()
+    }
 }
 
 pub fn derive_project_id(path: &Path) -> String {
@@ -221,7 +225,7 @@ pub fn build_tree(project_root: &Path) -> Result<TreeNode, String> {
         if !container_path.is_dir() {
             continue; // Skip absent containers
         }
-        let children = if *dir_name == "actors" {
+        let children = if *dir_name == "actors" || *dir_name == "action-plan" {
             list_actor_tree(&container_path)?
         } else {
             list_md_files(&container_path)?

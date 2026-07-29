@@ -2,10 +2,6 @@ import { Tab, TreeNode, StoreState } from "../types";
 
 type Listener = () => void;
 
-function generateId(): string {
-  return crypto.randomUUID();
-}
-
 class Store {
   private state: StoreState;
   private listeners: Set<Listener> = new Set();
@@ -30,9 +26,14 @@ class Store {
   }
 
   addTab(projectPath: string, treeRoot: TreeNode): string {
-    const id = generateId();
+    const existing = this.state.tabs.find((t) => t.id === projectPath);
+    if (existing) {
+      this.state = { ...this.state, activeTabId: projectPath };
+      this.emit();
+      return projectPath;
+    }
     const tab: Tab = {
-      id,
+      id: projectPath,
       projectPath,
       treeRoot,
       activeSelection: null,
@@ -42,10 +43,10 @@ class Store {
     this.state = {
       ...this.state,
       tabs: [...this.state.tabs, tab],
-      activeTabId: id,
+      activeTabId: projectPath,
     };
     this.emit();
-    return id;
+    return projectPath;
   }
 
   removeTab(id: string) {

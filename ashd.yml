@@ -2,6 +2,9 @@ daemon:
   log_level: debug
   ws_listen: "127.0.0.1:9877"
   grace_period_secs: 30
+  http:
+    listen: "127.0.0.1:9878"
+    pwa_path: "./studio/dist"
 
 sources:
   - type: folder

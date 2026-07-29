@@ -1,2 +1,2 @@
-export const ASHD_ORIGIN = "http://localhost:9878";
-export const WS_ORIGIN = "ws://localhost:9878";
+export const ASHD_ORIGIN = "";
+export const WS_ORIGIN = `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;

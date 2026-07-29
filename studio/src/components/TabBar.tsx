@@ -19,7 +19,7 @@ export function TabBar({ tabs, activeTabId, onSwitchTab, onCloseTab, onNewProjec
             className={`tab ${tab.id === activeTabId ? "tab--active" : ""}`}
             onClick={() => onSwitchTab(tab.id)}
           >
-            <span className="tab-label">{labelFromPath(tab.projectPath)}</span>
+            <span className="tab-label">{tab.treeRoot?.name || labelFromPath(tab.projectPath)}</span>
             <button
               className="tab-close"
               onClick={(e) => {

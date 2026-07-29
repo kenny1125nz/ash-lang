@@ -2,21 +2,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, Query, Request, State},
+    extract::{ws::{Message, WebSocketUpgrade}, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha1::{Digest, Sha1};
 use tokio::sync::broadcast;
-use tokio_tungstenite::tungstenite::protocol::Role;
-use tokio_tungstenite::WebSocketStream;
 use tower_http::services::ServeDir;
 
 use crate::execution_state::{save_execution_store, ExecutionState, ExecutionStore};
@@ -72,17 +67,31 @@ pub fn build_router(state: AppState) -> Router {
     let pwa_service = ServeDir::new(&pwa_path).append_index_html_on_directories(true);
 
     Router::new()
-        .route("/projects/{id}/", get(get_project_tree))
-        .route("/projects/{id}/file", get(get_file_content))
-        .route("/projects/{id}/assignments", get(get_assignments))
-        .route("/projects/{id}/ws", get(ws_handler))
-        .route("/projects/{id}/instruct", post(instruct_handler))
-        .route("/projects/{id}/open", post(open_handler))
-        .route("/projects/{id}/run", post(run_handler))
-        .route("/ash/{ash_id}/ws", get(ash_ws_handler))
+        .route("/projects/:id/", get(get_project_tree))
+        .route("/projects/:id/file", get(get_file_content))
+        .route("/projects/:id/assignments", get(get_assignments))
+        .route("/projects/:id/ws", get(ws_handler))
+        .route("/projects/:id/instruct", post(instruct_handler))
+        .route("/projects/:id/open", post(open_handler))
+        .route("/projects/:id/run", post(run_handler))
+        .route("/ash/:ash_id/ws", get(ash_ws_handler))
+        .route("/projects", get(list_projects))
         .route("/projects", post(open_project))
         .fallback_service(pwa_service)
         .with_state(state)
+}
+
+async fn list_projects(
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let projects = state.projects.all();
+    let mut result = Vec::new();
+    for (id, path) in projects {
+        if let Ok(tree) = build_tree(&path) {
+            result.push(json!({ "id": id, "tree": tree }));
+        }
+    }
+    Json(json!(result)).into_response()
 }
 
 async fn get_project_tree(
@@ -146,8 +155,8 @@ async fn get_assignments(
 async fn ws_handler(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    req: Request,
-) -> Response {
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
     let project_path = match state.projects.get(&id) {
         Some(p) => p,
         None => {
@@ -155,74 +164,27 @@ async fn ws_handler(
         }
     };
 
-    let ws_key = req
-        .headers()
-        .get("sec-websocket-key")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+    let p_path = project_path.clone();
+    let watcher = state.project_watcher.clone();
 
-    let upgrade = req.extensions().get::<hyper::upgrade::OnUpgrade>().cloned();
-
-    match (upgrade, ws_key) {
-        (Some(on_upgrade), Some(key)) => {
-            let accept = compute_ws_accept(&key);
-            let pid = id.clone();
-            let p_path = project_path.clone();
-            let watcher = state.project_watcher.clone();
-
-            tokio::spawn(async move {
-                match on_upgrade.await {
-                    Ok(upgraded) => {
-                        let io = TokioIo::new(upgraded);
-                        handle_ws_stream(io, pid, p_path, watcher).await;
-                    }
-                    Err(e) => {
-                        log::error!("ws upgrade failed for {}: {}", pid, e);
-                    }
-                }
-            });
-
-            Response::builder()
-                .status(101)
-                .header("Upgrade", "websocket")
-                .header("Connection", "Upgrade")
-                .header("Sec-WebSocket-Accept", &accept)
-                .body(axum::body::Body::empty())
-                .unwrap()
-        }
-        _ => {
-            err_json(StatusCode::BAD_REQUEST, "not a websocket upgrade request").into_response()
-        }
-    }
-}
-
-fn compute_ws_accept(key: &str) -> String {
-    const WS_GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-5AB5DC11B735";
-    let mut sha1 = Sha1::new();
-    sha1.update(key.as_bytes());
-    sha1.update(WS_GUID);
-    let result = sha1.finalize();
-    base64::engine::general_purpose::STANDARD.encode(result)
+    ws.on_upgrade(move |socket| handle_ws_stream(socket, id, p_path, watcher))
 }
 
 async fn handle_ws_stream(
-    upgraded: TokioIo<hyper::upgrade::Upgraded>,
+    mut socket: axum::extract::ws::WebSocket,
     project_id: String,
     project_path: std::path::PathBuf,
     watcher: Arc<ProjectWatcherManager>,
 ) {
-    let ws_stream: WebSocketStream<TokioIo<hyper::upgrade::Upgraded>> =
-        WebSocketStream::from_raw_socket(upgraded, Role::Server, None).await;
-
     let mut rx = watcher.subscribe(project_path, &project_id);
-    let (mut ws_sender, mut ws_receiver) = ws_stream.split();
+    let (mut sender, mut receiver) = socket.split();
 
     let send_task = tokio::spawn(async move {
         loop {
             match rx.recv().await {
                 Ok(msg) => {
-                    if let Err(e) = ws_sender
-                        .send(tokio_tungstenite::tungstenite::Message::Text(msg.into()))
+                    if let Err(e) = sender
+                        .send(Message::Text(msg))
                         .await
                     {
                         log::debug!("ws send error (client gone): {}", e);
@@ -237,11 +199,9 @@ async fn handle_ws_stream(
         }
     });
 
-    while let Some(msg) = ws_receiver.next().await {
+    while let Some(msg) = receiver.next().await {
         match msg {
-            Ok(tokio_tungstenite::tungstenite::Message::Close(_)) => {
-                break;
-            }
+            Ok(Message::Close(_)) => break,
             Err(e) => {
                 log::debug!("ws error: {}", e);
                 break;
@@ -577,75 +537,39 @@ async fn run_handler(
 async fn ash_ws_handler(
     State(state): State<AppState>,
     Path(ash_id): Path<String>,
-    req: Request,
-) -> Response {
-    let ws_key = req
-        .headers()
-        .get("sec-websocket-key")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    let mut rx = state.telemetry_tx.subscribe();
 
-    let upgrade = req.extensions().get::<hyper::upgrade::OnUpgrade>().cloned();
+    ws.on_upgrade(move |mut socket| async move {
+        let (mut sender, mut receiver) = socket.split();
 
-    match (upgrade, ws_key) {
-        (Some(on_upgrade), Some(key)) => {
-            let accept = compute_ws_accept(&key);
-            let aid = ash_id.clone();
-            let mut rx = state.telemetry_tx.subscribe();
-
-            tokio::spawn(async move {
-                match on_upgrade.await {
-                    Ok(upgraded) => {
-                        let io = TokioIo::new(upgraded);
-                        let ws_stream: WebSocketStream<TokioIo<hyper::upgrade::Upgraded>> =
-                            WebSocketStream::from_raw_socket(io, Role::Server, None).await;
-                        let (mut sender, mut receiver) = ws_stream.split();
-
-                        // Forward telemetry frames to the client
-                        let send_task = tokio::spawn(async move {
-                            loop {
-                                match rx.recv().await {
-                                    Ok(msg) => {
-                                        if let Err(e) = sender
-                                            .send(tokio_tungstenite::tungstenite::Message::Text(msg.into()))
-                                            .await
-                                        {
-                                            log::debug!("telemetry ws send error: {}", e);
-                                            break;
-                                        }
-                                    }
-                                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                                    Err(broadcast::error::RecvError::Closed) => break,
-                                }
-                            }
-                        });
-
-                        while let Some(msg) = receiver.next().await {
-                            match msg {
-                                Ok(tokio_tungstenite::tungstenite::Message::Close(_)) => break,
-                                _ => {}
-                            }
+        let send_task = tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(msg) => {
+                        if let Err(e) = sender
+                            .send(Message::Text(msg))
+                            .await
+                        {
+                            log::debug!("telemetry ws send error: {}", e);
+                            break;
                         }
-                        send_task.abort();
                     }
-                    Err(e) => {
-                        log::error!("ash ws upgrade failed for {}: {}", aid, e);
-                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
                 }
-            });
+            }
+        });
 
-            Response::builder()
-                .status(101)
-                .header("Upgrade", "websocket")
-                .header("Connection", "Upgrade")
-                .header("Sec-WebSocket-Accept", &accept)
-                .body(axum::body::Body::empty())
-                .unwrap()
+        while let Some(msg) = receiver.next().await {
+            match msg {
+                Ok(Message::Close(_)) => break,
+                _ => {}
+            }
         }
-        _ => {
-            (StatusCode::BAD_REQUEST, "not a websocket upgrade request").into_response()
-        }
-    }
+        send_task.abort();
+    })
 }
 
 fn broadcast_status_patch(watcher: &Arc<ProjectWatcherManager>, project_id: &str, rel_path: &str, status: &str) {
