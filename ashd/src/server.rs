@@ -55,7 +55,7 @@ struct RunPayload {
     container_path: Option<String>,
     agent: Option<String>,
     model: Option<String>,
-    actor_set: Option<String>,
+    actor: Option<String>,
 }
 
 fn err_json(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<serde_json::Value>) {
@@ -387,41 +387,113 @@ async fn run_handler(
         None => return err_json(StatusCode::NOT_FOUND, "project not found").into_response(),
     };
 
-    // Validate: exactly one of task_path or container_path must be present
+    // Validate: at least one of task_path, container_path, or actor must be present
     let has_task = payload.task_path.is_some();
     let has_container = payload.container_path.is_some();
-    if has_task == has_container {
+    let has_actor = payload.actor.is_some();
+    if !has_task && !has_container && !has_actor {
+        return err_json(StatusCode::BAD_REQUEST, "at least one of task_path, container_path, or actor must be provided").into_response();
+    }
+
+    // When no actor, original validation applies: exactly one of task_path or container_path
+    if !has_actor && has_task == has_container {
         return err_json(StatusCode::BAD_REQUEST, "exactly one of task_path or container_path must be provided").into_response();
     }
 
-    let rel_path = payload.task_path.as_deref().or(payload.container_path.as_deref()).unwrap().to_string();
-    let rel_path_buf = PathBuf::from(&rel_path);
-
-    if rel_path_buf.is_absolute() {
-        return err_json(StatusCode::BAD_REQUEST, "path must be relative").into_response();
+    // When actor is present, task_path and container_path are mutually exclusive
+    if has_actor && has_task && has_container {
+        return err_json(StatusCode::BAD_REQUEST, "task_path and container_path are mutually exclusive").into_response();
     }
-
-    let full_path = project_root.join(&rel_path_buf);
-    let canonical = match full_path.canonicalize() {
-        Ok(p) => p,
-        Err(_) => return err_json(StatusCode::BAD_REQUEST, format!("path does not exist: {}", rel_path)).into_response(),
-    };
 
     let project_canonical = match project_root.canonicalize() {
         Ok(p) => p,
         Err(_) => return err_json(StatusCode::INTERNAL_SERVER_ERROR, "project root inaccessible").into_response(),
     };
 
-    if !canonical.starts_with(&project_canonical) {
-        return err_json(StatusCode::BAD_REQUEST, "path resolves outside project directory").into_response();
+    let task_id = uuid::Uuid::new_v4().to_string();
+    let mut cmd = tokio::process::Command::new("ash");
+
+    // Resolve actor file path if specified
+    let mut actor_abs_str: Option<String> = None;
+    if let Some(ref actor) = payload.actor {
+        if actor.starts_with("..") || actor.contains("/../") {
+            return err_json(StatusCode::BAD_REQUEST, "actor path must not traverse outside project directory").into_response();
+        }
+
+        let actor_relative = PathBuf::from(".ash").join(actor);
+        let actor_full = project_root.join(&actor_relative);
+        let actor_full = if actor_full.extension().is_none() {
+            let mut p = actor_full;
+            p.set_extension("md");
+            p
+        } else {
+            actor_full
+        };
+
+        let actor_canonical = match actor_full.canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_json(StatusCode::BAD_REQUEST, format!("actor file not found: {}", actor)).into_response(),
+        };
+
+        let actors_dir = project_root.join(".ash").join("actors");
+        let actors_canonical = match actors_dir.canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_json(StatusCode::BAD_REQUEST, ".ash/actors/ directory does not exist").into_response(),
+        };
+
+        if !actor_canonical.starts_with(&actors_canonical) {
+            return err_json(StatusCode::BAD_REQUEST, "actor path must be under .ash/actors/").into_response();
+        }
+
+        let abs = actor_canonical.to_string_lossy().to_string();
+        cmd.arg("--actor");
+        cmd.arg(&abs);
+        actor_abs_str = Some(abs);
     }
 
-    let abs_path_str = canonical.to_string_lossy().to_string();
-    let project_dir_str = project_canonical.to_string_lossy().to_string();
-    let task_id = uuid::Uuid::new_v4().to_string();
+    // Resolve positional path (task_path or container_path) if present
+    let rel_path: String;
+    let abs_path_str: String;
 
-    let mut cmd = tokio::process::Command::new("ash");
-    cmd.arg(&abs_path_str);
+    if has_task {
+        let val = payload.task_path.as_deref().unwrap().to_string();
+        let rel_buf = PathBuf::from(&val);
+        if rel_buf.is_absolute() {
+            return err_json(StatusCode::BAD_REQUEST, "path must be relative").into_response();
+        }
+        let full = project_root.join(&rel_buf);
+        let canonical = match full.canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_json(StatusCode::BAD_REQUEST, format!("path does not exist: {}", val)).into_response(),
+        };
+        if !canonical.starts_with(&project_canonical) {
+            return err_json(StatusCode::BAD_REQUEST, "path resolves outside project directory").into_response();
+        }
+        abs_path_str = canonical.to_string_lossy().to_string();
+        cmd.arg(&abs_path_str);
+        rel_path = val;
+    } else if has_container {
+        let val = payload.container_path.as_deref().unwrap().to_string();
+        let rel_buf = PathBuf::from(&val);
+        if rel_buf.is_absolute() {
+            return err_json(StatusCode::BAD_REQUEST, "path must be relative").into_response();
+        }
+        let full = project_root.join(&rel_buf);
+        let canonical = match full.canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_json(StatusCode::BAD_REQUEST, format!("path does not exist: {}", val)).into_response(),
+        };
+        if !canonical.starts_with(&project_canonical) {
+            return err_json(StatusCode::BAD_REQUEST, "path resolves outside project directory").into_response();
+        }
+        abs_path_str = canonical.to_string_lossy().to_string();
+        cmd.arg(&abs_path_str);
+        rel_path = val;
+    } else {
+        // actor-only mode: use actor value for tracking
+        rel_path = format!(".ash/{}", payload.actor.as_deref().unwrap());
+        abs_path_str = actor_abs_str.clone().unwrap_or_default();
+    }
 
     // Build --agent <agent>:<model> if agent is set
     if let Some(ref agent) = payload.agent {
@@ -431,26 +503,6 @@ async fn run_handler(
         };
         cmd.arg("--agent");
         cmd.arg(&agent_arg);
-    }
-
-    // Build --actor or --actors if actor_set is set
-    if let Some(ref actor_set) = payload.actor_set {
-        if payload.task_path.is_some() {
-            // Single-file mode: use --actor (singular) for one actor file
-            let actor_file = if actor_set.ends_with(".md") {
-                actor_set.clone()
-            } else {
-                format!("{}.md", actor_set)
-            };
-            let actor_path = project_dir_str.clone() + "/.ash/actors/" + &actor_file;
-            cmd.arg("--actor");
-            cmd.arg(&actor_path);
-        } else {
-            // Container mode: use --actors (plural) for an actor directory
-            let actors_path = project_dir_str.clone() + "/.ash/actors/" + actor_set;
-            cmd.arg("--actors");
-            cmd.arg(&actors_path);
-        }
     }
 
     // Capture stdout and stderr
@@ -1120,7 +1172,7 @@ mod tests {
             container_path: None,
             agent: None,
             model: None,
-            actor_set: None,
+            actor: None,
         };
 
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
@@ -1155,7 +1207,7 @@ mod tests {
             container_path: None,
             agent: None,
             model: None,
-            actor_set: None,
+            actor: None,
         };
 
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
@@ -1190,7 +1242,7 @@ mod tests {
             container_path: None,
             agent: Some("echo".into()),
             model: Some("gpt-4".into()),
-            actor_set: None,
+            actor: None,
         };
 
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
@@ -1226,7 +1278,7 @@ mod tests {
             container_path: Some(".ash/goal/".into()),
             agent: None,
             model: None,
-            actor_set: None,
+            actor: None,
         };
 
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
@@ -1237,11 +1289,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_run_actor_set_with_container() {
-        let tmp = std::env::temp_dir().join("ashd-test-run-actor");
+    async fn test_run_actor_with_container_path() {
+        let tmp = std::env::temp_dir().join("ashd-test-run-actor-container");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
         std::fs::write(tmp.join(".ash").join("goal").join("t.md"), "x").unwrap();
+        std::fs::create_dir_all(tmp.join(".ash").join("actors").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("actors").join("goal").join("review.md"),
+            "---\nagent: echo\n---\nReview").unwrap();
 
         let project_id = projects::derive_project_id(&tmp);
         let store = Arc::new(ProjectStore::new());
@@ -1262,7 +1317,7 @@ mod tests {
             container_path: Some(".ash/goal/".into()),
             agent: None,
             model: None,
-            actor_set: Some("quality".into()),
+            actor: Some("actors/goal/review".into()),
         };
 
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
@@ -1301,7 +1356,7 @@ mod tests {
             container_path: None,
             agent: None,
             model: None,
-            actor_set: Some("goal/validate".into()),
+            actor: Some("actors/goal/validate".into()),
         };
 
         let resp = run_handler(State(state), Path(project_id), Json(payload)).await
@@ -1337,7 +1392,7 @@ mod tests {
             container_path: None,
             agent: None,
             model: None,
-            actor_set: None,
+            actor: None,
         };
 
         let count_before = reg.len();
@@ -1534,6 +1589,155 @@ mod tests {
         let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert!(json.as_object().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_run_actor_only_self_contained() {
+        let tmp = std::env::temp_dir().join("ashd-test-run-actor-only");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("actors").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("actors").join("goal").join("scaffold.md"),
+            "---\nagent: echo\nsource: [goal]\n---\nScaffold").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+            process_registry: reg,
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
+        };
+
+        let payload = RunPayload {
+            task_path: None,
+            container_path: None,
+            agent: None,
+            model: None,
+            actor: Some("actors/goal/scaffold".into()),
+        };
+
+        let resp = run_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 200);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_run_invalid_actor_path_rejected() {
+        let tmp = std::env::temp_dir().join("ashd-test-invalid-actor");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("actors")).unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+            process_registry: reg,
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
+        };
+
+        // Traversal attempt
+        let payload = RunPayload {
+            task_path: None,
+            container_path: None,
+            agent: None,
+            model: None,
+            actor: Some("../outside/script.md".into()),
+        };
+
+        let resp = run_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 400);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_run_actor_nonexistent_file_rejected() {
+        let tmp = std::env::temp_dir().join("ashd-test-nonexistent-actor");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("actors")).unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+            process_registry: reg,
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
+        };
+
+        let payload = RunPayload {
+            task_path: None,
+            container_path: None,
+            agent: None,
+            model: None,
+            actor: Some("actors/action-plan/implement".into()),
+        };
+
+        let resp = run_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 400);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_run_backward_compat_task_path_only() {
+        let tmp = std::env::temp_dir().join("ashd-test-backward-task");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".ash").join("goal")).unwrap();
+        std::fs::write(tmp.join(".ash").join("goal").join("t.md"), "x").unwrap();
+
+        let project_id = projects::derive_project_id(&tmp);
+        let store = Arc::new(ProjectStore::new());
+        store.add(project_id.clone(), tmp.clone());
+        let watcher = ProjectWatcherManager::new();
+        let reg = Arc::new(crate::registry::ProcessRegistry::new());
+        let state = AppState {
+            projects: store,
+            pwa_path: "./pwa".into(),
+            project_watcher: watcher,
+            process_registry: reg.clone(),
+            execution_store: Arc::new(crate::execution_state::ExecutionStore::new()),
+            telemetry_tx: tokio::sync::broadcast::channel(256).0,
+        };
+
+        let payload = RunPayload {
+            task_path: Some(".ash/goal/t.md".into()),
+            container_path: None,
+            agent: None,
+            model: None,
+            actor: None,
+        };
+
+        let resp = run_handler(State(state), Path(project_id), Json(payload)).await
+            .into_response();
+        assert_eq!(resp.status(), 200);
+
+        // Verify task_id is returned
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(json.get("task_id").and_then(|v| v.as_str()).is_some(), "task_id should be returned");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
