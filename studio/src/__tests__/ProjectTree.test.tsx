@@ -44,7 +44,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -60,7 +59,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -77,7 +75,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -94,7 +91,6 @@ describe("ProjectTree", () => {
         onSelect={(sel) => selections.push(sel)}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -114,7 +110,6 @@ describe("ProjectTree", () => {
         onSelect={(sel) => selections.push(sel)}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -134,7 +129,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -156,7 +150,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -173,7 +166,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -193,7 +185,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={onCtx}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -212,7 +203,6 @@ describe("ProjectTree", () => {
         onSelect={() => {}}
         onContextMenu={onCtx}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );

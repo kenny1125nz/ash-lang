@@ -87,7 +87,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -108,7 +107,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -130,7 +128,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -149,7 +146,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -168,7 +164,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -190,7 +185,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -206,7 +200,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );
@@ -231,7 +224,6 @@ describe("ProjectTree with containerFilter", () => {
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
         onToggleExpand={() => {}}
       />
     );

@@ -221,7 +221,6 @@ describe("Per-container override tree rendering", () => {
         onContextMenu={() => {}}
         onToggleExpand={() => {}}
         onRunTask={() => {}}
-        onRunAll={() => {}}
       />
     );
 

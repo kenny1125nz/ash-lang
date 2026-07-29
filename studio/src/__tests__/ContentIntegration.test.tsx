@@ -137,8 +137,6 @@ describe("Content integration", () => {
         contentRefreshKey={0}
       />
     );
-    expect(screen.getByText(/▶ Run all/)).toBeTruthy();
-
     rerender(
       <MainContent
         treeRoot={treeWithAll}

@@ -17,7 +17,6 @@ function renderTree(tree: TreeNode) {
       onToggleExpand={noop}
       onContextMenu={noop}
       onRunTask={noop}
-      onRunAll={noop}
     />
   );
 }
@@ -49,7 +48,6 @@ describe("Run buttons", () => {
         onToggleExpand={noop}
         onContextMenu={noop}
         onRunTask={onRun}
-        onRunAll={noop}
       />
     );
     fireEvent.click(screen.getByText("▶"));
@@ -99,39 +97,6 @@ describe("Status icons", () => {
   });
 });
 
-describe("Run all button", () => {
-  it("renders 'Run all' on action-plan branch", () => {
-    renderTree({
-      name: "p", children: [
-        { name: "Action-plan", children: [{ name: "a.md" }, { name: "b.md" }] },
-      ],
-    });
-    const btn = screen.getByText(/Run all/);
-    expect(btn).toBeTruthy();
-    expect(btn).not.toBeDisabled();
-  });
-
-  it("run all is disabled when descendant is running", () => {
-    renderTree({
-      name: "p", children: [
-        { name: "Action-plan", children: [{ name: "a.md", status: "running" }, { name: "b.md" }] },
-      ],
-    });
-    const btn = screen.getByText(/Run all/);
-    expect(btn).toBeDisabled();
-  });
-
-  it("run all is disabled on empty branch", () => {
-    renderTree({
-      name: "p", children: [
-        { name: "Action-plan", children: [] } as any,
-      ],
-    });
-    const btn = screen.getAllByText(/Run all/);
-    expect(btn.length).toBeGreaterThanOrEqual(1);
-  });
-});
-
 describe("Branch aggregates", () => {
   function renderAgg(children: TreeNode[]) {
     return render(
@@ -143,7 +108,6 @@ describe("Branch aggregates", () => {
         onToggleExpand={noop}
         onContextMenu={noop}
         onRunTask={noop}
-        onRunAll={noop}
       />
     );
   }
