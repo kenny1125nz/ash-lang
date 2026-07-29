@@ -1,7 +1,85 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { store } from "../store/store";
 import { MOCK_TREE } from "../mock";
-import { handleReconnect, applyReplacePatchInternal } from "../ws-client";
+import { handleReconnect, applyReplacePatchInternal, resolveTreeSegments, applyCreate, applyDelete, applyRename } from "../ws-client";
+
+describe("resolveTreeSegments", () => {
+  it("passes through raw segment name for known container", () => {
+    const result = resolveTreeSegments(".ash/goal/01-vision.md");
+    expect(result).toEqual(["goal", "01-vision.md"]);
+  });
+
+  it("passes through raw segment name for unknown container", () => {
+    const result = resolveTreeSegments(".ash/observations/01-note.md");
+    expect(result).toEqual(["observations", "01-note.md"]);
+  });
+
+  it("returns null for path outside .ash/", () => {
+    const result = resolveTreeSegments("src/main.rs");
+    expect(result).toBeNull();
+  });
+
+  it("returns null for path with only .ash prefix", () => {
+    const result = resolveTreeSegments(".ash");
+    expect(result).toBeNull();
+  });
+
+  it("passes through raw segments for deeply nested paths", () => {
+    const result = resolveTreeSegments(".ash/action-plan/01-setup/01-env.md");
+    expect(result).toEqual(["action-plan", "01-setup", "01-env.md"]);
+  });
+});
+
+describe("applyCreate with unknown container", () => {
+  const tree = {
+    name: "proj",
+    children: [{ name: "Observations", children: [] }],
+  };
+
+  it("inserts new node under unknown container", () => {
+    const newNode = { name: "01-note.md" };
+    const updated = applyCreate(tree as any, ".ash/observations/01-note.md", newNode as any);
+    const obs = updated!.children!.find((c: any) => c.name === "Observations");
+    expect(obs).toBeDefined();
+    expect(obs!.children!.some((c: any) => c.name === "01-note.md")).toBe(true);
+  });
+
+  it("does not duplicate existing node", () => {
+    const existing = { name: "Observations", children: [{ name: "01-note.md" }] };
+    const root = { name: "proj", children: [existing] };
+    const newNode = { name: "01-note.md" };
+    const updated = applyCreate(root as any, ".ash/observations/01-note.md", newNode as any);
+    const obs = updated!.children!.find((c: any) => c.name === "Observations");
+    expect(obs!.children!.length).toBe(1);
+  });
+});
+
+describe("applyDelete across containers", () => {
+  const tree = {
+    name: "proj",
+    children: [{ name: "Observations", children: [{ name: "01-note.md" }] }],
+  };
+
+  it("deletes node under unknown container", () => {
+    const updated = applyDelete(tree as any, ".ash/observations/01-note.md");
+    const obs = updated!.children!.find((c: any) => c.name === "Observations");
+    expect(obs!.children!.length).toBe(0);
+  });
+});
+
+describe("applyRename across containers", () => {
+  const tree = {
+    name: "proj",
+    children: [{ name: "Observations", children: [{ name: "01-old.md" }] }],
+  };
+
+  it("renames node under unknown container", () => {
+    const updated = applyRename(tree as any, ".ash/observations/01-old.md", ".ash/observations/01-new.md");
+    const obs = updated!.children!.find((c: any) => c.name === "Observations");
+    expect(obs!.children!.some((c: any) => c.name === "01-new.md")).toBe(true);
+    expect(obs!.children!.some((c: any) => c.name === "01-old.md")).toBe(false);
+  });
+});
 
 describe("WS integration", () => {
   beforeEach(() => {

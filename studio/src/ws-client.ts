@@ -115,28 +115,17 @@ function cachePath(projectId: string, path: string): string {
   return `${projectId}::${path}`;
 }
 
-const DIR_TO_DISPLAY: Record<string, string> = {
-  goal: "Goal",
-  design: "Design",
-  "master-plan": "Master-plan",
-  "action-plan": "Action-plan",
-  quality: "Quality",
-  actors: "Actors",
-};
-
-function resolveTreeSegments(relPath: string): string[] | null {
+export function resolveTreeSegments(relPath: string): string[] | null {
   const parts = relPath.split("/").filter(Boolean);
   if (parts[0] !== ".ash" || parts.length < 2) return null;
-  const display = DIR_TO_DISPLAY[parts[1]];
-  if (!display) return null;
-  return [display, ...parts.slice(2)];
+  return [parts[1], ...parts.slice(2)];
 }
 
 function cloneNode(
   root: TreeNode,
   segments: string[],
   fn: (node: TreeNode) => TreeNode | null,
-): TreeNode {
+): TreeNode | null {
   if (segments.length === 0) return fn(root);
   if (!root.children) return root;
   return {
@@ -149,7 +138,7 @@ function cloneNode(
   };
 }
 
-function applyDelete(root: TreeNode, relPath: string): TreeNode {
+export function applyDelete(root: TreeNode, relPath: string): TreeNode | null {
   const segs = resolveTreeSegments(relPath);
   if (!segs) return root;
   const targetName = segs[segs.length - 1];
@@ -163,14 +152,14 @@ function applyDelete(root: TreeNode, relPath: string): TreeNode {
   });
 }
 
-function applyRename(root: TreeNode, oldRelPath: string, newRelPath: string): TreeNode {
+export function applyRename(root: TreeNode, oldRelPath: string, newRelPath: string): TreeNode | null {
   const segs = resolveTreeSegments(oldRelPath);
   if (!segs) return root;
   const newName = newRelPath.split("/").pop() || "";
   return cloneNode(root, segs, (node) => ({ ...node, name: newName }));
 }
 
-function applyCreate(root: TreeNode, relPath: string, newNode: TreeNode): TreeNode {
+export function applyCreate(root: TreeNode, relPath: string, newNode: TreeNode): TreeNode | null {
   const segs = resolveTreeSegments(relPath);
   if (!segs) return root;
   const targetName = segs[segs.length - 1];
