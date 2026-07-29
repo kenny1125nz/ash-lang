@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MarkdownViewer } from "../components/MarkdownViewer";
 
@@ -104,5 +104,86 @@ describe("MarkdownViewer", () => {
       const svgs = document.querySelectorAll("svg");
       expect(svgs.length).toBeGreaterThanOrEqual(1);
     }, { timeout: 5000 });
+  });
+
+  describe("sub-section selection", () => {
+    it("selects ## level sub-section with correct line range", () => {
+      const md = "# Top\n\ntop body\n## Middle\n\nmiddle body\n### Deep\n\ndeep body";
+      const onSelect = vi.fn();
+      render(<MarkdownViewer content={md} onSectionSelect={onSelect} />);
+
+      fireEvent.click(screen.getByText("Middle"));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      const node = onSelect.mock.calls[0][0] as { heading: string; startLine: number; endLine: number };
+      expect(node.heading).toBe("Middle");
+      expect(node.startLine).toBe(4);
+      expect(node.endLine).toBe(9);
+    });
+
+    it("selects ### level sub-section with correct sub-range", () => {
+      const md = "# Top\n\ntop body\n## Middle\n\nmiddle body\n### Deep\n\ndeep body";
+      const onSelect = vi.fn();
+      render(<MarkdownViewer content={md} onSectionSelect={onSelect} />);
+
+      fireEvent.click(screen.getByText("Deep"));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      const node = onSelect.mock.calls[0][0] as { heading: string; startLine: number; endLine: number };
+      expect(node.heading).toBe("Deep");
+      expect(node.startLine).toBe(7);
+      expect(node.endLine).toBe(9);
+    });
+  });
+
+  describe("text selection", () => {
+    it("selecting text fires onTextSelect with selected content", () => {
+      const md = "# Heading\n\nSome selectable text here";
+      const onTextSelect = vi.fn();
+      render(<MarkdownViewer content={md} onTextSelect={onTextSelect} />);
+
+      const bodyEl = document.querySelector(".markdown-body");
+      expect(bodyEl).toBeTruthy();
+
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(bodyEl!);
+      selection.addRange(range);
+
+      fireEvent.mouseUp(document.querySelector(".markdown-viewer")!);
+
+      expect(onTextSelect).toHaveBeenCalledWith("Some selectable text here");
+      selection.removeAllRanges();
+    });
+
+    it("text selection and heading selection work independently", () => {
+      const onSectionSelect = vi.fn();
+      const onTextSelect = vi.fn();
+      const md = "# Heading\n\nbody text";
+
+      const { rerender } = render(
+        <MarkdownViewer content={md} onSectionSelect={onSectionSelect} onTextSelect={onTextSelect} />
+      );
+
+      // Click heading → section select, not text select
+      fireEvent.click(screen.getByText("Heading"));
+      expect(onSectionSelect).toHaveBeenCalled();
+      expect(onTextSelect).not.toHaveBeenCalled();
+
+      // MouseUp on body with selection → text select
+      onSectionSelect.mockClear();
+      const bodyEl = document.querySelector(".markdown-body")!;
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(bodyEl);
+      selection.addRange(range);
+
+      rerender(
+        <MarkdownViewer content={md} onSectionSelect={onSectionSelect} onTextSelect={onTextSelect} />
+      );
+
+      fireEvent.mouseUp(document.querySelector(".markdown-viewer")!);
+      expect(onTextSelect).toHaveBeenCalled();
+    });
   });
 });

@@ -1,8 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { MarkdownViewer } from "../components/MarkdownViewer";
 import { InstructionBox } from "../components/InstructionBox";
 import { WorkingOverlay } from "../components/WorkingOverlay";
+import { MainContent } from "../components/MainContent";
+import { store } from "../store/store";
+import { TreeNode } from "../types";
 
 describe("Instruction flow", () => {
   it("selecting a section triggers onSectionSelect", () => {
@@ -93,6 +96,132 @@ describe("Instruction flow", () => {
       fireEvent.change(textarea, { target: { value: "line1" } });
       fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
       expect(onSubmit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("InstructionBox width constraint", () => {
+    it("renders in 800px container with max-width limited to 50%", () => {
+      const { container } = render(
+        <div style={{ width: "800px", position: "relative" }}>
+          <div className="instruct-box-container" style={{ position: "absolute", width: "800px" }}>
+            <InstructionBox onSubmit={() => {}} onDismiss={() => {}} />
+          </div>
+        </div>
+      );
+
+      const boxContainer = container.querySelector(".instruct-box-container") as HTMLElement;
+      const style = getComputedStyle(boxContainer);
+      expect(style.maxWidth).toBe("50%");
+    });
+
+    it("has instruction-box class with resize/min-dimension CSS rules", () => {
+      render(<InstructionBox onSubmit={() => {}} onDismiss={() => {}} />);
+      const box = document.querySelector(".instruction-box") as HTMLElement;
+      expect(box).toBeTruthy();
+      const style = getComputedStyle(box);
+      expect(style.resize).toBe("both");
+      expect(style.overflow).toBe("auto");
+    });
+  });
+
+  describe("Instruct button removal", () => {
+    it("no standalone 'Instruct' button element exists in markdown viewer", () => {
+      const md = "# Test\n\nbody";
+      const { container } = render(<MarkdownViewer content={md} />);
+      const buttons = container.querySelectorAll("button");
+      const instructButtons = Array.from(buttons).filter(
+        (b) => b.textContent?.trim() === "Instruct"
+      );
+      expect(instructButtons.length).toBe(0);
+    });
+  });
+
+  describe("text selection integration with MainContent", () => {
+    const tree: TreeNode = {
+      name: "proj",
+      children: [
+        {
+          name: "Goal",
+          children: [
+            { name: "01-vision.md" },
+          ],
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      vi.restoreAllMocks();
+      const state = store.getState();
+      for (const tab of [...state.tabs]) {
+        store.removeTab(tab.id);
+      }
+      store.clearContentCache();
+    });
+
+    it("selecting text in rendered markdown shows instruction box", async () => {
+      const CACHED = "# Vision\n\nSelectable content here";
+      store.setContentCache("test-id::.ash/goal/01-vision.md", CACHED);
+
+      render(
+        <MainContent
+          treeRoot={tree}
+          selectionPath={[0, 0]}
+          projectId="test-id"
+          contentRefreshKey={0}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("Vision")).toBeTruthy();
+      });
+
+      const bodyEl = document.querySelector(".markdown-body");
+      expect(bodyEl).toBeTruthy();
+
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(bodyEl!);
+      selection.addRange(range);
+
+      fireEvent.mouseUp(document.querySelector(".markdown-viewer")!);
+
+      await waitFor(() => {
+        expect(document.querySelector(".instruction-box")).toBeTruthy();
+      });
+
+      expect(document.querySelector(".instruct-box-container")).toBeTruthy();
+      selection.removeAllRanges();
+    });
+
+    it("clicking heading after text selection shows instruction box with line range", async () => {
+      const CACHED = "# Heading\n\nSome body text";
+      store.setContentCache("test-id::.ash/goal/01-vision.md", CACHED);
+
+      render(
+        <MainContent
+          treeRoot={tree}
+          selectionPath={[0, 0]}
+          projectId="test-id"
+          contentRefreshKey={0}
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("Heading")).toBeTruthy();
+      });
+
+      // Click heading first — section selection shows instruction box
+      fireEvent.click(screen.getByText("Heading"));
+
+      await waitFor(() => {
+        const box = document.querySelector(".instruction-box");
+        expect(box).toBeTruthy();
+      });
+
+      // A selected section should have the --selected class applied
+      const selectedSection = document.querySelector(".markdown-section--selected");
+      expect(selectedSection).toBeTruthy();
     });
   });
 

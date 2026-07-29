@@ -27,9 +27,10 @@ mermaid.initialize({
 interface MarkdownViewerProps {
   content: string;
   onSectionSelect?: (section: SectionNode | null) => void;
+  onTextSelect?: (text: string) => void;
 }
 
-export function MarkdownViewer({ content, onSectionSelect }: MarkdownViewerProps) {
+export function MarkdownViewer({ content, onSectionSelect, onTextSelect }: MarkdownViewerProps) {
   const [selectedPath, setSelectedPath] = useState<number[] | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const sections = useMemo(() => parseSections(content), [content]);
@@ -49,6 +50,17 @@ export function MarkdownViewer({ content, onSectionSelect }: MarkdownViewerProps
     onSectionSelect?.(null);
   }, [onSectionSelect]);
 
+  const handleMouseUp = useCallback((e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.closest(".markdown-heading-area")) return;
+
+    const selection = window.getSelection();
+    const text = selection?.toString().trim();
+    if (text) {
+      onTextSelect?.(text);
+    }
+  }, [onTextSelect]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") handleDeselect();
@@ -66,7 +78,7 @@ export function MarkdownViewer({ content, onSectionSelect }: MarkdownViewerProps
   }, [content]);
 
   return (
-    <div className="markdown-viewer" ref={containerRef} onClick={handleDeselect}>
+    <div className="markdown-viewer" ref={containerRef} onClick={handleDeselect} onMouseUp={handleMouseUp}>
       {sections.map((section, idx) => (
         <SectionRenderer
           key={section.heading + idx}

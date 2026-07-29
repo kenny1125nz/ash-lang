@@ -115,9 +115,21 @@ function getSectionPosition(): { top: number; left: number; width: number } | nu
   };
 }
 
+function getTextSelectionPosition(): { top: number; left: number; width: number } | null {
+  const viewer = document.querySelector(".markdown-viewer");
+  if (!viewer) return null;
+  const viewerRect = viewer.getBoundingClientRect();
+  return {
+    top: 8,
+    left: 0,
+    width: viewerRect.width,
+  };
+}
+
 interface InstructionPayload {
   filePath: string;
   lineRange: { start: number; end: number } | null;
+  selectedText?: string;
   instruction: string;
 }
 
@@ -132,7 +144,9 @@ export function MainContent({
   const scrollPosRef = useRef(0);
 
   const [selectedSection, setSelectedSection] = useState<SectionNode | null>(null);
+  const [selectedText, setSelectedText] = useState<string | null>(null);
   const [showInstructBox, setShowInstructBox] = useState(false);
+  const [instructPos, setInstructPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const [working, setWorking] = useState(false);
   const [sectionWorking, setSectionWorking] = useState(false);
   const workingKeyRef = useRef(0);
@@ -233,11 +247,18 @@ export function MainContent({
 
   const handleSectionSelect = useCallback((section: SectionNode | null) => {
     setSelectedSection(section);
+    setSelectedText(null);
     if (section) {
       setShowInstructBox(true);
     } else {
       setShowInstructBox(false);
     }
+  }, []);
+
+  const handleTextSelect = useCallback((text: string) => {
+    setSelectedText(text);
+    setSelectedSection(null);
+    setShowInstructBox(true);
   }, []);
 
   const handleInstructionSubmit = useCallback(
@@ -249,7 +270,7 @@ export function MainContent({
         ? { start: selectedSection.startLine, end: selectedSection.endLine }
         : null;
 
-      const payload: InstructionPayload = { filePath, lineRange, instruction };
+      const payload: InstructionPayload = { filePath, lineRange, selectedText: selectedText ?? undefined, instruction };
       console.log("instruction dispatch:", payload);
 
       const key = ++workingKeyRef.current;
@@ -266,7 +287,7 @@ export function MainContent({
         }
       }, WORKING_TIMEOUT);
     },
-    [selectedSection]
+    [selectedSection, selectedText]
   );
 
   const handleInstructionDismiss = useCallback(() => {
@@ -278,11 +299,15 @@ export function MainContent({
     setSectionWorking(false);
   }, []);
 
-  const handleDocInstruct = useCallback(() => {
-    setShowInstructBox(true);
-  }, []);
-
-  const instructPos = selectedSection ? getSectionPosition() : null;
+  useLayoutEffect(() => {
+    if (selectedSection) {
+      setInstructPos(getSectionPosition());
+    } else if (selectedText) {
+      setInstructPos(getTextSelectionPosition());
+    } else {
+      setInstructPos(null);
+    }
+  }, [selectedSection, selectedText]);
 
   function computeFilePath(): string {
     if (!treeRoot || selectionPath.length === 0) return "";
@@ -384,6 +409,7 @@ export function MainContent({
         <MarkdownViewer
           content={contentState.text}
           onSectionSelect={handleSectionSelect}
+          onTextSelect={handleTextSelect}
         />
       </MarkdownErrorBoundary>
 
@@ -402,12 +428,6 @@ export function MainContent({
             onDismiss={handleInstructionDismiss}
           />
         </div>
-      )}
-
-      {!showInstructBox && !selectedSection && !working && !sectionWorking && (
-        <button className="instruct-button" onClick={handleDocInstruct} title="Instruct (Ctrl+Enter)">
-          Instruct
-        </button>
       )}
 
       {sectionWorking && (

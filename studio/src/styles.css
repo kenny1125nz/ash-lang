@@ -639,6 +639,7 @@ body {
 
 .instruct-box-container {
   z-index: 20;
+  max-width: 50%;
 }
 
 .instruction-box {
@@ -648,6 +649,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  resize: both;
+  overflow: auto;
+  min-width: 300px;
+  min-height: 100px;
 }
 
 .instruction-box-textarea {
@@ -670,26 +675,6 @@ body {
 .instruction-box-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-/* Instruct button (document-level) */
-
-.instruct-button {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  z-index: 15;
-  padding: 6px 14px;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  font-family: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.instruct-button:hover {
-  background: #1a8ad4;
 }
 
 /* Working overlay */
