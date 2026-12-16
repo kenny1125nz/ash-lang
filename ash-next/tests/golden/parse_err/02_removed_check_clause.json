@@ -1,0 +1,10 @@
+{
+  "phase": "parse",
+  "expect": "error",
+  "diagnostics": [
+    {
+      "code": "E_PARSE",
+      "line": 2
+    }
+  ]
+}

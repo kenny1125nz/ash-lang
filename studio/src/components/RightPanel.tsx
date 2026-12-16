@@ -9,6 +9,7 @@ export interface HistoryEntry {
   outcome: "passed" | "failed" | "running";
   duration?: number;
   steps?: { name: string; status: string; duration?: number }[];
+  output?: string;
 }
 
 export interface ProcessEntry {
@@ -89,6 +90,9 @@ function HistoryEntryRow({ entry }: HistoryEntryRowProps) {
             </div>
           ))}
         </div>
+      )}
+      {expanded && entry.output && (
+        <pre className="right-history-output">{entry.output}</pre>
       )}
     </div>
   );

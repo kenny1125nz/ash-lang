@@ -1,0 +1,7 @@
+{
+  "phase": "run",
+  "expect": "ok",
+  "stdout": [
+    "kept b"
+  ]
+}

@@ -31,13 +31,29 @@ body {
 
 .app-shell {
   display: grid;
-  grid-template-columns: var(--sidebar-width, 0px) var(--tree-width, 260px) 4px 1fr var(--right-resize, 0px) var(--right-width, 0px);
+  grid-template-columns: 1fr var(--right-resize, 0px) var(--right-width, 0px);
   grid-template-rows: 35px 1fr 22px;
   grid-template-areas:
-    "sidebar tabbar   tabbar   tabbar   tabbar   tabbar"
-    "sidebar tree     resize   content  rresize  right"
-    "sidebar status   status   status   status   status";
+    "tabbar   tabbar   tabbar"
+    "workspace rresize right"
+    "status   status   status";
   height: 100vh;
+}
+
+.project-view {
+  grid-area: workspace;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.tree-content-panel {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: var(--tree-width, 260px) 4px 1fr;
+  grid-template-rows: 1fr;
+  grid-template-areas: "tree resize content";
 }
 
 .tab-bar {
@@ -46,7 +62,7 @@ body {
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
-  overflow-x: auto;
+  overflow: hidden;
 }
 
 .tabs-container {
@@ -345,6 +361,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.right-history-output {
+  margin: 8px 0 0 20px;
+  padding: 8px;
+  background: var(--bg-tertiary);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
 /* Process entries */
 
 .right-process-entry {
@@ -456,10 +483,33 @@ body {
 }
 
 .tree-chevron {
-  font-size: 10px;
-  width: 12px;
+  width: 16px;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--fg-secondary);
+  transition: transform 0.1s;
+}
+
+.tree-chevron svg {
+  display: block;
+}
+
+.tree-chevron--expanded svg {
+  transform: rotate(90deg);
+}
+
+.tree-file-icon {
+  width: 16px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tree-file-icon svg {
+  display: block;
 }
 
 .tree-label {
@@ -471,7 +521,6 @@ body {
 /* Sidebar */
 
 .sidebar {
-  grid-area: sidebar;
   background: var(--bg-tertiary);
   display: flex;
   flex-direction: column;
@@ -481,22 +530,7 @@ body {
   overflow: hidden;
   width: 48px;
   min-width: 48px;
-}
-
-.sidebar-collapse {
-  background: none;
-  border: none;
-  color: var(--fg-secondary);
-  cursor: pointer;
-  font-size: 14px;
-  padding: 6px;
-  width: 40px;
-  text-align: center;
-  margin-bottom: 4px;
-}
-
-.sidebar-collapse:hover {
-  color: var(--fg-primary);
+  flex-shrink: 0;
 }
 
 .sidebar-btn {
@@ -543,11 +577,6 @@ body {
   line-height: 1;
 }
 
-.sidebar-btn-label {
-  font-size: 10px;
-  line-height: 1;
-  white-space: nowrap;
-}
 
 /* Overlay */
 
@@ -886,7 +915,10 @@ body {
 .instruct-box-container {
   z-index: 20;
   max-width: 50%;
+  display: flex;
+  justify-content: center;
 }
+
 
 .instruction-box {
   background: var(--bg-secondary);

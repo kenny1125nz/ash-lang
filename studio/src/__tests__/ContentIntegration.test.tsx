@@ -26,13 +26,13 @@ const tree: TreeNode = {
 
 function mc(props: {
   treeRoot?: TreeNode;
-  selectionPath?: number[];
+  selectionPath?: string;
   projectId?: string;
 }) {
   return (
     <MainContent
       treeRoot={props.treeRoot ?? tree}
-      selectionPath={props.selectionPath ?? []}
+      selectionPath={props.selectionPath ?? ""}
       projectId={props.projectId ?? "test-id"}
       contentRefreshKey={0}
     />
@@ -61,7 +61,7 @@ describe("Content integration", () => {
     render(
       <MainContent
         treeRoot={tree}
-        selectionPath={[0]}
+        selectionPath="goal"
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -85,7 +85,7 @@ describe("Content integration", () => {
     render(
       <MainContent
         treeRoot={tree}
-        selectionPath={[0, 0]}
+        selectionPath="goal/01-a.md"
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -107,7 +107,7 @@ describe("Content integration", () => {
     render(
       <MainContent
         treeRoot={tree}
-        selectionPath={[1, 0]}
+        selectionPath="design/01-ui-ux.md"
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -132,7 +132,7 @@ describe("Content integration", () => {
     const { rerender } = render(
       <MainContent
         treeRoot={treeWithAll}
-        selectionPath={[0]}
+        selectionPath="action-plan"
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -140,7 +140,7 @@ describe("Content integration", () => {
     rerender(
       <MainContent
         treeRoot={treeWithAll}
-        selectionPath={[1]}
+        selectionPath="actors"
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -150,7 +150,7 @@ describe("Content integration", () => {
     rerender(
       <MainContent
         treeRoot={treeWithAll}
-        selectionPath={[2]}
+        selectionPath="quality"
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -162,7 +162,7 @@ describe("Content integration", () => {
     render(
       <MainContent
         treeRoot={tree}
-        selectionPath={[]}
+        selectionPath=""
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -179,7 +179,7 @@ describe("Content integration", () => {
     render(
       <MainContent
         treeRoot={tree}
-        selectionPath={[0, 0]}
+        selectionPath="goal/01-a.md"
         projectId="test-id"
         contentRefreshKey={0}
       />
@@ -200,7 +200,7 @@ describe("Content integration", () => {
     render(
       <MainContent
         treeRoot={tree}
-        selectionPath={[1, 0]}
+        selectionPath="design/01-ui-ux.md"
         projectId="test-id"
         contentRefreshKey={0}
       />

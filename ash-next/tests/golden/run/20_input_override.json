@@ -1,0 +1,10 @@
+{
+  "phase": "run",
+  "expect": "ok",
+  "inputs": {
+    "name": "Ash"
+  },
+  "stdout": [
+    "hi Ash"
+  ]
+}

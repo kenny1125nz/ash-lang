@@ -1,0 +1,43 @@
+{
+  "phase": "graph",
+  "nodes": [
+    {
+      "id": "step:helper:2:1",
+      "kind": "return",
+      "label": "return"
+    },
+    {
+      "id": "step:main:6:1",
+      "kind": "return",
+      "label": "return"
+    },
+    {
+      "id": "unit:helper",
+      "kind": "flow",
+      "label": "helper"
+    },
+    {
+      "id": "unit:main",
+      "kind": "flow",
+      "label": "main"
+    }
+  ],
+  "edges": [
+    {
+      "from": "step:main:6:1",
+      "to": "unit:helper",
+      "label": "call"
+    },
+    {
+      "from": "unit:helper",
+      "to": "step:helper:2:1",
+      "label": "entry"
+    },
+    {
+      "from": "unit:main",
+      "to": "step:main:6:1",
+      "label": "entry"
+    }
+  ],
+  "expect": "ok"
+}

@@ -1,5 +1,13 @@
 import { Tab, TreeNode, StoreState } from "../types";
 
+function sortTree(node: TreeNode): TreeNode {
+  if (!node.children) return node;
+  const sorted = node.children
+    .map(sortTree)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return { ...node, children: sorted };
+}
+
 type Listener = () => void;
 
 class Store {
@@ -32,10 +40,11 @@ class Store {
       this.emit();
       return projectPath;
     }
+    const sortedTree = sortTree(treeRoot);
     const tab: Tab = {
       id: projectPath,
       projectPath,
-      treeRoot,
+      treeRoot: sortedTree,
       activeSelection: null,
       expandedPaths: new Set<string>(),
       wsSocket: null,
@@ -66,7 +75,7 @@ class Store {
     }
   }
 
-  setActiveSelection(tabId: string, selection: number[] | null) {
+  setActiveSelection(tabId: string, selection: string | null) {
     const tabs = this.state.tabs.map((t) =>
       t.id === tabId ? { ...t, activeSelection: selection } : t
     );
@@ -83,8 +92,9 @@ class Store {
   }
 
   setTreeRoot(tabId: string, root: TreeNode | null) {
+    const sortedRoot = root ? sortTree(root) : null;
     const tabs = this.state.tabs.map((t) =>
-      t.id === tabId ? { ...t, treeRoot: root } : t
+      t.id === tabId ? { ...t, treeRoot: sortedRoot } : t
     );
     this.state = { ...this.state, tabs };
     this.emit();

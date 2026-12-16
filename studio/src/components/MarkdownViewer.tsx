@@ -38,6 +38,8 @@ export function MarkdownViewer({ content, onSectionSelect, onTextSelect }: Markd
   const handleSectionClick = useCallback(
     (path: number[], e: React.MouseEvent) => {
       e.stopPropagation();
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
       setSelectedPath(path);
       const node = getSectionByPath(sections, path);
       onSectionSelect?.(node ?? null);
@@ -46,6 +48,8 @@ export function MarkdownViewer({ content, onSectionSelect, onTextSelect }: Markd
   );
 
   const handleDeselect = useCallback(() => {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
     setSelectedPath(null);
     onSectionSelect?.(null);
   }, [onSectionSelect]);
@@ -57,9 +61,11 @@ export function MarkdownViewer({ content, onSectionSelect, onTextSelect }: Markd
     const selection = window.getSelection();
     const text = selection?.toString().trim();
     if (text) {
+      setSelectedPath(null);
+      onSectionSelect?.(null);
       onTextSelect?.(text);
     }
-  }, [onTextSelect]);
+  }, [onTextSelect, onSectionSelect]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

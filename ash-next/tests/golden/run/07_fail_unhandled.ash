@@ -1,0 +1,3 @@
+flow main() {
+  fail "boom"
+}

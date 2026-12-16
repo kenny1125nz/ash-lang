@@ -1,0 +1,10 @@
+{
+  "phase": "check",
+  "expect": "error",
+  "diagnostics": [
+    {
+      "code": "E_NEXT_IN_COLLECT",
+      "line": 7
+    }
+  ]
+}

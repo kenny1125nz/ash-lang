@@ -4,118 +4,85 @@
 
 ## Control Flow
 
-All bodies use `{ }`:
+Statements run in order. Every construct with a body takes either `: statement` (one statement) or `{ ... }` (a block).
 
-### If / else
+### Bindings and sequence
 
 ```ash
-if $? == 0 {
-  print "build passed"
-} else if SCORE > 0.8 {
-  print "good enough"
-} else {
-  print "fail"
-  exit 1
+name = "world"
+count = 42
+gate = preflight(repo)
+print "hello {name}"
+```
+
+- `name = <expression>` binds a value.
+- A name is bound once per scope; a loop body gets a fresh scope on each pass.
+- Reassigning a name in the same scope is a static error.
+
+### Choice
+
+```ash
+if not gate.ok: fail "preflight: {gate.reason}"
+
+if findings is empty: print "nothing to fix"
+else if "critical" in levels: escalate(repo, findings)
+else {
+  for each finding in findings: fix-finding(repo, finding)
 }
 ```
 
-### For loops
+Conditions are a `bool` value or a comparison: `is`, `is not`, `<`, `<=`, `>`, `>=` (numbers), `is empty`, `is not empty` (text, lists, `nothing`), `in` (list membership), combined with `and`, `or`, `not` and parentheses.
+
+### Branching on a closed set
 
 ```ash
-for FILE in FILES {
-  exec eslint FILE
+when review.verdict {
+  "approve": open-pr(repo, "Onboard {repo}")
+  "revise":  rework(repo, review.notes)
+  "reject":  fail "rejected: {review.notes}"
 }
 ```
 
-### While loops
+- `when` branches on a value; arm labels are quoted strings.
+- A `when` on a closed set must cover every member, or end with `else`. This is checked before the run.
+- Use `when f.kind` inside a failure handler to branch on `failed`, `invalid` or `timeout`.
+
+### Repetition
 
 ```ash
-while RETRIES < 3 {
-  do "Fix remaining issues"
-  RETRIES = RETRIES + 1
-}
+for each finding in findings: fix-finding(repo, finding)
+
+outcomes = for each repo in repos: onboard(repo)
+
+up to 3 times {
+  b = build(repo)
+  if b.passed: done
+  fix-build(repo, b.log)
+} otherwise: fail "build still failing after 3 fixes"
 ```
 
-### Try blocks
+- `for each x in <list>` runs its body once per element. When the body is a single expression or call, the loop can be bound, and its value is the list of results.
+- `up to n times` repeats its body at most `n` times.
+- `done` leaves the innermost loop.
+- `otherwise` runs only if `up to` ran out without `done`.
+- `next` skips the remainder of the current iteration. In `up to`, that iteration counts toward the bound. A collecting `for each` cannot use `next` to skip a result slot; the checker rejects it.
 
-Binary try — retries on failure, runs an optional fail block:
+There is no unbounded loop (`while` does not exist).
+
+### Ending a flow
+
+- `return <expression>` ends the flow with its result, which must match the flow's declared result type. A flow that returns `nothing` can use a bare `return` or simply finish its body.
+- `fail "<reason>"` ends the flow with a failure of kind `failed`.
+
+### Jumping out of failure handlers
+
+Inside a call-site or loop failure handler, `next` and `done` target the enclosing loop, and `return` exits the enclosing flow:
 
 ```ash
-try {
-  do "Deploy to staging"
-} fail {
-  print "deployment failed, rolling back"
-} upto 3
-```
-
-### Evaluate blocks
-
-`evaluate` is a top-level statement that runs a body, evaluates the result using an external evaluator (agent, function, or command), and retries until a numeric score threshold is met or attempts are exhausted.
-
-```ash
-evaluate {
-  do "Write a blog post about Rust"
-} by @"reviewer.md" with opencode
-   accept by 85
-   upto 5
-```
-
-The `by` clause selects the evaluator — one of three forms:
-
-| Evaluator | Syntax | Description |
-|-----------|--------|-------------|
-| Agent | `@"prompt.md" [with <agent>] [using <model>]` | An agent reviews the output and produces a score |
-| Function | `fn_name(args...)` | A user-defined function returns the score |
-| Command | `exec "<command>"` | A shell command outputs the score |
-
-The agent evaluator receives language-injected scoring instructions so prompts don't need to specify the output format. The agent must output:
-
-```
-SCORE: <0-100 integer>
-FINDINGS:
-<actionable improvement feedback>
-```
-
-#### Per-iteration variables
-
-Within each iteration's body, these variables are automatically set:
-
-| Variable | Type | Description |
-|----------|------|-------------|
-| `$_attempt` | Int | Current attempt number, 1-indexed |
-| `$_max_attempts` | Int | Total allowed attempts |
-| `$_feedback` | String | Findings from the previous iteration (empty on attempt 1) |
-
-#### Post-loop variables
-
-After the evaluate block completes, these variables are set in the parent scope:
-
-| Variable | Type | On acceptance | On exhaustion |
-|----------|------|---------------|---------------|
-| `$score` | Int | The accepted score (>= threshold) | The last attempted score |
-| `$accepted` | Bool | `true` | `false` |
-| `$_evaluator_output` | String | Full evaluator stdout from the accepting run | Full evaluator stdout from the last run |
-
-#### Outcomes
-
-- **Acceptance** — score >= threshold on any attempt. The loop terminates immediately. Side effects from the accepting iteration are preserved.
-- **Exhaustion** — all attempts complete without reaching the threshold. The last iteration's side effects are preserved for inspection.
-- **Error** — body crash, evaluator failure, or score extraction failure propagates immediately. No silent retry.
-
-#### Example: branching on acceptance
-
-```ash
-evaluate {
-  do "Write documentation"
-} by score_fn()
-   accept by 80
-   upto 5
-
-if $accepted {
-  print "Approved with score $score"
-  exec deploy docs/
-} else {
-  print "Rejected (score $score), check output"
-  exit 1
+for each repo in repos {
+  onboard(repo) on failure f {
+    print "{repo} skipped ({f.kind}): {f.reason}"
+    next
+  }
 }
 ```

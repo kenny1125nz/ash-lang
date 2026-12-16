@@ -1,0 +1,10 @@
+{
+  "phase": "check",
+  "expect": "error",
+  "diagnostics": [
+    {
+      "code": "E_DUPLICATE_BINDING",
+      "line": 3
+    }
+  ]
+}

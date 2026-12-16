@@ -4,52 +4,58 @@
 
 ## Quick Start
 
-### Configure your agent
+Create a file named `hello.ash`:
 
-Create `ash.yml` in your project root:
+```ash
+input name: text = "world"
 
-```yaml
-default_agent: opencode
+flow main() {
+  print "hello {name}"
+}
 ```
 
-Or set it per-run:
+Run it:
 
 ```bash
-ash --agent opencode tasks/
+ash hello.ash
 ```
 
-### Run your first project
-
-```
-my-project/
-├── ash.yml
-└── tasks/
-    ├── 1-init/
-    │   └── 01-setup.md
-    └── 2-feature/
-        └── 01-add-login.md
-```
+Pass inputs from JSON:
 
 ```bash
-ash my-project/tasks/
+ash run hello.ash --input '{"name": "Ash"}'
+# or from a file
+ash run hello.ash --input @inputs.json
 ```
 
-Ash prints each task and its result as the agent completes it. Tasks that return a non-zero exit code are marked as failures.
-
-### Skip failures, keep going
+Validate without running, and inspect the graph:
 
 ```bash
-ash --continue-on-error tasks/
+ash check hello.ash
+ash graph hello.ash
+ash graph hello.ash dot
 ```
 
-### Validate without running
+### Call an agent
 
-```bash
-ash --check tasks/
+Declare an agent CLI and a task, then call it from a flow:
+
+```ash
+agent opencode {
+  cli "opencode"
+  args ["run"]
+}
+
+task review(repo: text) -> text {
+  purpose "review the repository"
+  with opencode
+  instruct "Review {repo} and report findings"
+  within 10m
+} retry 2
+
+flow main(repo: text) {
+  print "{review(repo)}"
+}
 ```
 
-### See what would run
-
-```bash
-ash --dry-run tasks/
-```
+When `with` is omitted, the built-in `echo` agent is used — useful for tests and dry runs.

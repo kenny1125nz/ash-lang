@@ -1,6 +1,6 @@
 {
   "output": "ash-vscode/README.md",
-  "title": "# Ash Agent Shell — VS Code Extension\n\nSyntax highlighting, check, and run commands for Ash (`.ash`) agent shell scripts.\n\n",
+  "title": "# Ash — VS Code Extension\n\nSyntax highlighting, check, and run commands for Ash v0 (`.ash`) scripts.\n\n",
   "units": [
     "vscode-extension"
   ],

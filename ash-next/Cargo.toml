@@ -1,0 +1,16 @@
+[package]
+name = "ash-next"
+version = "0.3.0"
+edition = "2021"
+autobins = false
+default-run = "ash"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+tungstenite = "0.24"
+
+[[bin]]
+name = "ash"
+path = "src/main.rs"

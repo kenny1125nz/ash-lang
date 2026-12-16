@@ -1,140 +1,114 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const agentExample = `agent opencode {
+  cli "opencode"
+  args ["run"]
+  model "gpt-5"
+  think "high"
+}
+
+task review(repo: text) -> text {
+  with opencode
+  model "gpt-5-mini"
+  think "medium"
+  instruct "Review {repo} and report the most important issues."
+  within 10m
+} retry 2`;
+
+const customAgent = `agent my-tool {
+  cli "my-tool"
+  args ["--prompt", "--yes"]
+}`;
 ---
 
 <BaseLayout title="Supported Agents">
   <section class="py-16 md:py-24 max-w-6xl mx-auto">
     <div class="mb-10">
       <h1 class="text-3xl md:text-4xl font-bold mb-4">Supported <span class="text-accent-green">Agents</span></h1>
-      <p class="text-text-secondary leading-relaxed">Ash has built-in support for these AI coding agents. Each agent can be configured via <code class="text-accent-green text-sm font-mono">ash.yml</code> with the default settings below.</p>
+      <p class="text-text-secondary leading-relaxed">Ash wraps any CLI-based coding agent with an <code class="text-accent-green text-sm font-mono">agent</code> declaration. The built-in <code class="text-accent-green text-sm font-mono">echo</code> agent is always available for tests and dry runs.</p>
     </div>
 
-    <h2 class="text-2xl font-bold mb-4">Default Configurations</h2>
-    <p class="text-text-secondary mb-8 leading-relaxed">Run <code class="text-accent-green text-sm font-mono">ash discover</code> to auto-detect installed agents, or configure them manually in <code class="text-accent-green text-sm font-mono">ash.yml</code>.</p>
+    <h2 class="text-2xl font-bold mb-4">Declaring an agent</h2>
+    <p class="text-text-secondary mb-4 leading-relaxed">Agents are declared in your <code class="text-accent-green text-sm font-mono">.ash</code> file and selected by tasks with <code class="text-accent-green text-sm font-mono">with &lt;agent&gt;</code>. <code class="text-accent-green text-sm font-mono">cli</code> is required; <code class="text-accent-green text-sm font-mono">args</code>, <code class="text-accent-green text-sm font-mono">model</code> and <code class="text-accent-green text-sm font-mono">think</code> are optional defaults.</p>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code set:html={agentExample} /></pre>
 
+    <h2 class="text-2xl font-bold mb-4">Common agent declarations</h2>
     <div class="overflow-x-auto">
       <table class="w-full border-collapse text-sm">
         <thead>
           <tr class="bg-bg-secondary">
             <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Agent</th>
-            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Binary</th>
-            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Args</th>
-            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Model Flag</th>
-            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Session Flag</th>
-            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Message Flag</th>
-            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Yes Flag</th>
+            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">cli</th>
+            <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Typical args</th>
             <th class="border border-border px-4 py-3 text-left font-semibold text-text-primary">Install</th>
           </tr>
         </thead>
         <tbody>
           <tr class="bg-bg-primary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">opencode</td>
-            <td class="border border-border px-4 py-3 text-text-primary">opencode</td>
-            <td class="border border-border px-4 py-3 text-text-primary">run</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--continue</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">opencode</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["run"]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">npm i -g @anomalyco/opencode</td>
           </tr>
           <tr class="bg-bg-secondary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">claude-code</td>
-            <td class="border border-border px-4 py-3 text-text-primary">claude</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--continue</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--msg</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">claude</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["--print"]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">npm i -g @anthropic-ai/claude-code</td>
           </tr>
           <tr class="bg-bg-primary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">aider</td>
-            <td class="border border-border px-4 py-3 text-text-primary">aider</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--restore-chat-history</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--msg</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--yes</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">aider</td>
+            <td class="border border-border px-4 py-3 text-text-secondary font-mono text-xs">[]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">pip install aider-chat</td>
           </tr>
           <tr class="bg-bg-secondary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">codex</td>
-            <td class="border border-border px-4 py-3 text-text-primary">codex</td>
-            <td class="border border-border px-4 py-3 text-text-primary">run</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">--yolo</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">codex</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["run"]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">npm i -g @openai/codex</td>
           </tr>
           <tr class="bg-bg-primary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">gemini-cli</td>
-            <td class="border border-border px-4 py-3 text-text-primary">gemini</td>
-            <td class="border border-border px-4 py-3 text-text-primary">-p</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--continue</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">gemini</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["-p"]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">npm i -g @google/gemini-cli</td>
           </tr>
           <tr class="bg-bg-secondary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">kimi</td>
-            <td class="border border-border px-4 py-3 text-text-primary">kimi</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--continue</td>
-            <td class="border border-border px-4 py-3 text-text-primary">-p</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--yolo</td>
-            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">kimi</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["-p"]</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">see Kimi install docs</td>
           </tr>
           <tr class="bg-bg-primary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">pi</td>
-            <td class="border border-border px-4 py-3 text-text-primary">pi</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">-p</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">pi</td>
+            <td class="border border-border px-4 py-3 text-text-secondary font-mono text-xs">[]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">npm i -g @picoglobal/pi</td>
           </tr>
           <tr class="bg-bg-secondary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">goose</td>
-            <td class="border border-border px-4 py-3 text-text-primary">goose</td>
-            <td class="border border-border px-4 py-3 text-text-primary">run</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">-y</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">goose</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["run"]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">brew install goose</td>
           </tr>
           <tr class="bg-bg-primary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">qwen-code</td>
-            <td class="border border-border px-4 py-3 text-text-primary">qwen</td>
-            <td class="border border-border px-4 py-3 text-text-primary">run</td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">qwen</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["run"]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">pip install qwen-code</td>
           </tr>
           <tr class="bg-bg-secondary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">amazon-q</td>
-            <td class="border border-border px-4 py-3 text-text-primary">q</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">--model</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-primary">-p</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">q</td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">["-p"]</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">npm i -g @aws/q</td>
           </tr>
           <tr class="bg-bg-primary">
             <td class="border border-border px-4 py-3 font-medium text-accent-blue">echo</td>
-            <td class="border border-border px-4 py-3 text-text-primary">echo</td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
-            <td class="border border-border px-4 py-3 text-text-secondary"></td>
+            <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">built-in</td>
+            <td class="border border-border px-4 py-3 text-text-secondary font-mono text-xs">—</td>
             <td class="border border-border px-4 py-3 text-text-primary font-mono text-xs">Built-in (always available)</td>
           </tr>
         </tbody>
@@ -142,17 +116,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
     </div>
 
     <h2 class="text-2xl font-bold mt-16 mb-4">Custom Agents</h2>
-    <p class="text-text-secondary mb-8 leading-relaxed">Any CLI-based agent can be configured manually via <code class="text-accent-green text-sm font-mono">ash.yml</code>. Here is an example:</p>
-    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code>agents:
-  my-tool:
-    type: local-cli
-    cmd: my-tool
-    args: ["run"]
-    model_flag: "--model"
-    session_flag: "--continue"
-    message_flag: "--msg"
-    stdin_prompt: false
-    yes_flag: "--yes"</code></pre>
+    <p class="text-text-secondary mb-8 leading-relaxed">Any CLI-based agent can be wrapped with an <code class="text-accent-green text-sm font-mono">agent</code> block. The runtime invokes the CLI with its fixed <code class="text-accent-green text-sm font-mono">args</code> followed by the rendered instruction as the final argument.</p>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code set:html={customAgent} /></pre>
 
     <p class="text-text-secondary text-sm">See the <a href="/reference" class="text-accent-green hover:underline">full language reference</a> for detailed documentation, or visit the <a href="https://github.com/kenny1125nz/ash-lang" class="text-accent-green hover:underline">GitHub repository</a>.</p>
   </section>

@@ -3,25 +3,27 @@ import { TreeNode } from "../types";
 import { WS_ORIGIN } from "../config";
 import { PipelineView, PipelineStep } from "./PipelineView";
 import { parseTelFrame, applyTelEvent } from "../tel-parser";
+import { toDirName } from "../path-utils";
 
 interface MonitorSurfaceProps {
   selectedNode: TreeNode;
   projectPath: string;
   treeRoot: TreeNode | null;
-  onSelect: (path: number[]) => void;
-  onRunTask: (path: number[], node: TreeNode) => void;
+  onSelect: (path: string) => void;
+  onRunTask: (path: string, node: TreeNode) => void;
 }
 
 interface LeafEntry {
-  path: number[];
+  path: string;
   node: TreeNode;
 }
 
-function collectLeaves(node: TreeNode, path: number[]): LeafEntry[] {
-  if (!node.children) return [{ path, node }];
+function collectLeaves(node: TreeNode, prefix: string): LeafEntry[] {
+  if (!node.children) return [{ path: prefix, node }];
   const result: LeafEntry[] = [];
-  for (let i = 0; i < node.children.length; i++) {
-    result.push(...collectLeaves(node.children[i], [...path, i]));
+  for (const child of node.children) {
+    const childPrefix = prefix ? `${prefix}/${toDirName(child.name)}` : toDirName(child.name);
+    result.push(...collectLeaves(child, childPrefix));
   }
   return result;
 }
@@ -64,8 +66,7 @@ function statusIcon(status: string | undefined): string {
 }
 
 export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, onRunTask }: MonitorSurfaceProps) {
-  const branchPath: number[] = [];
-  const leaves = useMemo(() => collectLeaves(selectedNode, branchPath), [selectedNode]);
+  const leaves = useMemo(() => collectLeaves(selectedNode, ""), [selectedNode]);
 
   const hasRunning = leaves.some((l) => l.node.status === "running" || l.node.status === "pending");
 
@@ -142,7 +143,7 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
             <tr><td colSpan={5} className="monitor-empty">No tasks</td></tr>
           )}
           {sorted.map(({ path, node }) => (
-            <ExpandableTaskRow key={path.join("-")} path={path} node={node} onSelect={onSelect} projectPath={projectPath} />
+            <ExpandableTaskRow key={path} path={path} node={node} onSelect={onSelect} projectPath={projectPath} />
           ))}
         </tbody>
       </table>
@@ -151,9 +152,9 @@ export function MonitorSurface({ selectedNode, projectPath, treeRoot, onSelect, 
 }
 
 function ExpandableTaskRow({ path, node, onSelect, projectPath }: {
-  path: number[];
+  path: string;
   node: TreeNode;
-  onSelect: (path: number[]) => void;
+  onSelect: (path: string) => void;
   projectPath: string;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -170,9 +171,11 @@ function ExpandableTaskRow({ path, node, onSelect, projectPath }: {
       wsRef.current = ws;
 
       ws.onmessage = (event) => {
-        const parsed = parseTelFrame(event.data);
-        if (parsed) {
-          setSteps((prev) => applyTelEvent(prev, parsed));
+        try {
+          const frame = parseTelFrame(event.data);
+          if (frame) setSteps((prev) => applyTelEvent(prev, frame));
+        } catch {
+          // Ignore malformed frames
         }
       };
 
@@ -180,7 +183,6 @@ function ExpandableTaskRow({ path, node, onSelect, projectPath }: {
         wsRef.current = null;
       };
     }
-
     return () => {
       if (wsRef.current) {
         wsRef.current.close();
@@ -189,38 +191,34 @@ function ExpandableTaskRow({ path, node, onSelect, projectPath }: {
     };
   }, [expanded, isRunning, taskId]);
 
-  // Close WS when task completes (not running anymore)
-  useEffect(() => {
-    if (!isRunning && wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
-  }, [isRunning]);
+  const handleClick = useCallback(() => {
+    onSelect(path);
+  }, [path, onSelect]);
 
-  const lr = node.last_run;
-  const dur = lr?.started_at && lr?.finished_at
-    ? new Date(lr.finished_at).getTime() - new Date(lr.started_at).getTime()
-    : null;
+  const toggleExpand = useCallback(() => {
+    setExpanded((v) => !v);
+  }, []);
+
+  const icon = statusIcon(node.status);
 
   return (
     <>
-      <tr className="monitor-row" onClick={() => onSelect(path)}>
-        <td className="monitor-task-name">{node.name.replace(/\.md$/, "")}</td>
-        <td><span className="monitor-status-icon">{statusIcon(node.status)}</span></td>
-        <td className="monitor-duration">{formatDuration(dur)}</td>
-        <td className="monitor-timestamp">{formatTimestamp(lr?.finished_at || lr?.started_at)}</td>
+      <tr className="monitor-row" onClick={handleClick}>
+        <td className="monitor-task-name">{node.name}</td>
+        <td><span className="monitor-status-icon">{icon}</span></td>
+        <td className="monitor-duration">{formatDuration(node.last_run?.started_at && node.last_run?.finished_at
+          ? new Date(node.last_run.finished_at).getTime() - new Date(node.last_run.started_at).getTime()
+          : null)}</td>
+        <td className="monitor-timestamp">{formatTimestamp(node.last_run?.started_at)}</td>
         <td>
           {isRunning && (
-            <button
-              className="btn btn--small"
-              onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
-            >
-              {expanded ? "−" : "+"}
+            <button className="pipeline-toggle" onClick={(e) => { e.stopPropagation(); toggleExpand(); }}>
+              {expanded ? "▲" : "▼"}
             </button>
           )}
         </td>
       </tr>
-      {expanded && (
+      {expanded && steps.length > 0 && (
         <tr>
           <td colSpan={5} className="monitor-pipeline-cell">
             <PipelineView steps={steps} />

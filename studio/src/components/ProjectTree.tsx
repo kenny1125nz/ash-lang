@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TreeNode } from "../types";
+import { toDirName } from "../path-utils";
 
 interface ProjectTreeProps {
   root: TreeNode | null;
-  activeSelection: number[] | null;
+  activeSelection: string | null;
   expandedPaths: Set<string>;
-  onSelect: (path: number[]) => void;
-  onToggleExpand: (path: number[]) => void;
-  onContextMenu: (path: number[], node: TreeNode, x: number, y: number) => void;
-  onRunTask: (path: number[], node: TreeNode) => void;
-  containerFilter?: string[];
+  onSelect: (path: string) => void;
+  onToggleExpand: (path: string) => void;
+  onContextMenu: (path: string, node: TreeNode, x: number, y: number) => void;
+  onRunTask: (path: string, node: TreeNode) => void;
+  containerFilter: string[];
+  rootLabel?: string;
 }
 
 interface FlatEntry {
-  path: number[];
+  path: string;
   node: TreeNode;
 }
 
@@ -23,25 +25,19 @@ function buildFlatList(
 ): FlatEntry[] {
   if (!root) return [];
   const result: FlatEntry[] = [];
-  function walk(node: TreeNode, path: number[]) {
-    result.push({ path, node });
+  function walk(node: TreeNode, prefix: string) {
+    result.push({ path: prefix, node });
     if (node.children) {
-      const key = JSON.stringify(path);
-      if (expandedPaths.has(key)) {
-        node.children.forEach((child, i) => walk(child, [...path, i]));
+      if (expandedPaths.has(prefix)) {
+        node.children.forEach((child) => {
+          const childPrefix = prefix ? `${prefix}/${toDirName(child.name)}` : toDirName(child.name);
+          walk(child, childPrefix);
+        });
       }
     }
   }
-  walk(root, []);
+  walk(root, "");
   return result;
-}
-
-function arePathsEqual(a: number[], b: number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 const STATUS_ICONS: Record<string, string> = {
@@ -87,13 +83,13 @@ function collectLeaves(node: TreeNode): { status: string | undefined }[] {
   return result;
 }
 
-function filterRoot(root: TreeNode | null, containerFilter?: string[]): TreeNode | null {
-  if (!root || !containerFilter || containerFilter.length === 0) return root;
+function filterRoot(root: TreeNode | null, containerFilter: string[], rootLabel?: string): TreeNode | null {
+  if (!root || containerFilter.length === 0) return root;
   const lower = new Set(containerFilter.map((c) => c.toLowerCase()));
   const filtered = (root.children || []).filter(
     (c) => lower.has(c.name.toLowerCase())
   );
-  return { ...root, children: filtered };
+  return { ...root, name: rootLabel ?? root.name, children: filtered };
 }
 
 export function ProjectTree({
@@ -105,15 +101,15 @@ export function ProjectTree({
   onContextMenu,
   onRunTask,
   containerFilter,
+  rootLabel,
 }: ProjectTreeProps) {
-  const filteredRoot = filterRoot(root, containerFilter);
+  const filteredRoot = filterRoot(root, containerFilter, rootLabel);
   const containerRef = useRef<HTMLDivElement>(null);
   const flatList = buildFlatList(filteredRoot, expandedPaths);
-  const activeKey = activeSelection ? JSON.stringify(activeSelection) : null;
   const [focusIdx, setFocusIdx] = useState(0);
 
-  const activeIdx = activeKey
-    ? flatList.findIndex((f) => JSON.stringify(f.path) === activeKey)
+  const activeIdx = activeSelection
+    ? flatList.findIndex((f) => f.path === activeSelection)
     : -1;
 
   const handleKeyDown = useCallback(
@@ -136,22 +132,21 @@ export function ProjectTree({
         case "ArrowRight":
           e.preventDefault();
           if (activeIdx >= 0) {
-            const node = flatList[activeIdx];
-            if (node.node.children) {
-              const key = JSON.stringify(node.path);
-              if (!expandedPaths.has(key)) onToggleExpand(node.path);
+            const entry = flatList[activeIdx];
+            if (entry.node.children) {
+              if (!expandedPaths.has(entry.path)) onToggleExpand(entry.path);
             }
           }
           break;
         case "ArrowLeft":
           e.preventDefault();
           if (activeIdx >= 0) {
-            const node = flatList[activeIdx];
-            const key = JSON.stringify(node.path);
-            if (expandedPaths.has(key) && node.node.children) {
-              onToggleExpand(node.path);
-            } else if (node.path.length > 0) {
-              onSelect(node.path.slice(0, -1));
+            const entry = flatList[activeIdx];
+            if (expandedPaths.has(entry.path) && entry.node.children) {
+              onToggleExpand(entry.path);
+            } else if (entry.path) {
+              const parent = entry.path.lastIndexOf("/");
+              onSelect(parent > 0 ? entry.path.slice(0, parent) : "");
             }
           }
           break;
@@ -169,7 +164,7 @@ export function ProjectTree({
   useEffect(() => {
     if (activeIdx >= 0 && containerRef.current) {
       const el = containerRef.current.querySelector(
-        `[data-tree-index="${activeIdx}"]`
+        `[data-tree-path="${activeIdx}"]`
       );
       if (el && typeof (el as HTMLElement).scrollIntoView === "function") {
         (el as HTMLElement).scrollIntoView({ block: "nearest" });
@@ -190,7 +185,7 @@ export function ProjectTree({
     >
       <TreeNodeComponent
         node={filteredRoot}
-        path={[]}
+        prefix=""
         depth={0}
         parentContainer=""
         activeSelection={activeSelection}
@@ -207,21 +202,21 @@ export function ProjectTree({
 
 interface TreeNodeComponentProps {
   node: TreeNode;
-  path: number[];
+  prefix: string;
   depth: number;
   parentContainer: string;
-  activeSelection: number[] | null;
+  activeSelection: string | null;
   expandedPaths: Set<string>;
-  onSelect: (path: number[]) => void;
-  onToggleExpand: (path: number[]) => void;
-  onContextMenu: (path: number[], node: TreeNode, x: number, y: number) => void;
-  onRunTask: (path: number[], node: TreeNode) => void;
+  onSelect: (path: string) => void;
+  onToggleExpand: (path: string) => void;
+  onContextMenu: (path: string, node: TreeNode, x: number, y: number) => void;
+  onRunTask: (path: string, node: TreeNode) => void;
   flatList: FlatEntry[];
 }
 
 function TreeNodeComponent({
   node,
-  path,
+  prefix,
   depth,
   parentContainer,
   activeSelection,
@@ -233,11 +228,9 @@ function TreeNodeComponent({
   flatList,
 }: TreeNodeComponentProps) {
   const isContainer = node.children !== undefined;
-  const expandedKey = JSON.stringify(path);
-  const isExpanded = expandedPaths.has(expandedKey);
-  const isSelected =
-    activeSelection !== null && arePathsEqual(activeSelection, path);
-  const flatIdx = flatList.findIndex((f) => arePathsEqual(f.path, path));
+  const isExpanded = expandedPaths.has(prefix);
+  const isSelected = activeSelection === prefix;
+  const flatIdx = flatList.findIndex((f) => f.path === prefix);
 
   const isActionPlanLeaf = !isContainer && parentContainer === "Action-plan";
   const isActionPlanBranch = isContainer && node.name === "Action-plan";
@@ -246,27 +239,26 @@ function TreeNodeComponent({
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    onSelect(path);
+    onSelect(prefix);
     if (isContainer) {
       const target = e.target as HTMLElement;
-      if (target.closest(".tree-chevron")) onToggleExpand(path);
+      if (target.closest(".tree-chevron")) onToggleExpand(prefix);
     }
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    onContextMenu(path, node, e.clientX, e.clientY);
+    onContextMenu(prefix, node, e.clientX, e.clientY);
   };
 
   const handleRunClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!isRunning && !isPending) {
-      onRunTask(path, node);
+      onRunTask(prefix, node);
     }
   };
 
-  // Aggregate for branches
   let aggIcon = "○";
   let aggPassed = 0;
   let aggTotal = 0;
@@ -286,9 +278,13 @@ function TreeNodeComponent({
           style={{ paddingLeft: `${8 + depth * 16}px` }}
           onClick={handleClick}
           onContextMenu={handleContextMenu}
-          data-tree-index={flatIdx >= 0 ? flatIdx : undefined}
+          data-tree-path={flatIdx >= 0 ? flatIdx : undefined}
         >
-          <span className="tree-chevron">{isExpanded ? "▼" : "▶"}</span>
+          <span className={`tree-chevron${isExpanded ? " tree-chevron--expanded" : ""}`}>
+            <svg viewBox="0 0 16 16" width="16" height="16">
+              <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </span>
           {isActionPlanBranch && (
             <span className="tree-status-icon">{aggIcon}</span>
           )}
@@ -298,22 +294,25 @@ function TreeNodeComponent({
           )}
         </div>
         {isExpanded &&
-          node.children!.map((child, i) => (
-            <TreeNodeComponent
-              key={[...path, i].join("-")}
-              node={child}
-              path={[...path, i]}
-              depth={depth + 1}
-              parentContainer={node.name}
-              activeSelection={activeSelection}
-              expandedPaths={expandedPaths}
-              onSelect={onSelect}
-              onToggleExpand={onToggleExpand}
-              onContextMenu={onContextMenu}
-              onRunTask={onRunTask}
-              flatList={flatList}
-            />
-          ))}
+          node.children!.map((child) => {
+            const childPrefix = prefix ? `${prefix}/${toDirName(child.name)}` : toDirName(child.name);
+            return (
+              <TreeNodeComponent
+                key={childPrefix}
+                node={child}
+                prefix={childPrefix}
+                depth={depth + 1}
+                parentContainer={node.name}
+                activeSelection={activeSelection}
+                expandedPaths={expandedPaths}
+                onSelect={onSelect}
+                onToggleExpand={onToggleExpand}
+                onContextMenu={onContextMenu}
+                onRunTask={onRunTask}
+                flatList={flatList}
+              />
+            );
+          })}
       </div>
     );
   }
@@ -324,10 +323,27 @@ function TreeNodeComponent({
       style={{ paddingLeft: `${8 + depth * 16}px` }}
       onClick={handleClick}
       onContextMenu={handleContextMenu}
-      data-tree-index={flatIdx >= 0 ? flatIdx : undefined}
+      data-tree-path={flatIdx >= 0 ? flatIdx : undefined}
     >
       {isActionPlanLeaf && (
         <span className="tree-status-icon">{statusIcon(node.status)}</span>
+      )}
+      {!isActionPlanLeaf && (
+        <span className="tree-file-icon">
+          {node.name.endsWith(".md") ? (
+            <svg viewBox="0 0 16 16" width="16" height="16">
+              <path d="M3 2h6.5L13 5.5V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" fill="#519aba"/>
+              <path d="M9.5 2v3.5H13L9.5 2z" fill="#e8e8e8"/>
+              <path d="M5.5 8.5l2 2 2-2" stroke="#e8e8e8" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+              <path d="M7.5 10.5v-4" stroke="#e8e8e8" strokeWidth="1.2" fill="none" strokeLinecap="round"/>
+            </svg>
+          ) : (
+            <svg viewBox="0 0 16 16" width="16" height="16">
+              <path d="M3 2h6.5L13 5.5V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" fill="#858585"/>
+              <path d="M9.5 2v3.5H13L9.5 2z" fill="#e8e8e8"/>
+            </svg>
+          )}
+        </span>
       )}
       <span className="tree-label">{node.name}</span>
       {isActionPlanLeaf && (

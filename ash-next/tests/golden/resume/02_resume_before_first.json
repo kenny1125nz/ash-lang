@@ -1,0 +1,9 @@
+{
+  "phase": "resume",
+  "expect": "ok",
+  "interrupt_after": 0,
+  "first_stdout": [],
+  "stdout": [
+    "done two"
+  ]
+}

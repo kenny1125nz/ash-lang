@@ -1,0 +1,38 @@
+{
+  "phase": "graph",
+  "nodes": [
+    {
+      "id": "step:main:2:1",
+      "kind": "for_each",
+      "label": "for_each"
+    },
+    {
+      "id": "step:main:2:2",
+      "kind": "print",
+      "label": "print"
+    },
+    {
+      "id": "unit:main",
+      "kind": "flow",
+      "label": "main"
+    }
+  ],
+  "edges": [
+    {
+      "from": "step:main:2:1",
+      "to": "step:main:2:2",
+      "label": "body"
+    },
+    {
+      "from": "step:main:2:2",
+      "to": "step:main:2:1",
+      "label": "back"
+    },
+    {
+      "from": "unit:main",
+      "to": "step:main:2:1",
+      "label": "entry"
+    }
+  ],
+  "expect": "ok"
+}

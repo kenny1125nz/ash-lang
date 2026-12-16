@@ -1,0 +1,43 @@
+{
+  "phase": "graph",
+  "nodes": [
+    {
+      "id": "step:main:2:1",
+      "kind": "if",
+      "label": "if"
+    },
+    {
+      "id": "step:main:3:2",
+      "kind": "print",
+      "label": "print"
+    },
+    {
+      "id": "step:main:5:3",
+      "kind": "print",
+      "label": "print"
+    },
+    {
+      "id": "unit:main",
+      "kind": "flow",
+      "label": "main"
+    }
+  ],
+  "edges": [
+    {
+      "from": "step:main:2:1",
+      "to": "step:main:3:2",
+      "label": "then"
+    },
+    {
+      "from": "step:main:2:1",
+      "to": "step:main:5:3",
+      "label": "else"
+    },
+    {
+      "from": "unit:main",
+      "to": "step:main:2:1",
+      "label": "entry"
+    }
+  ],
+  "expect": "ok"
+}

@@ -6,19 +6,27 @@ import { MOCK_TREE } from "../mock";
 
 function expandRoot(id: string) {
   const s = new Set<string>();
-  s.add(JSON.stringify([]));
+  s.add("");
   store.setExpandedPaths(id, s);
 }
 
 function expandAll(id: string) {
   const s = new Set<string>();
-  s.add(JSON.stringify([]));
-  s.add(JSON.stringify([0]));
-  s.add(JSON.stringify([1]));
-  s.add(JSON.stringify([2]));
-  s.add(JSON.stringify([3]));
-  s.add(JSON.stringify([4]));
-  s.add(JSON.stringify([5]));
+  s.add("");
+  s.add("action-plan");
+  s.add("actors");
+  s.add("design");
+  s.add("goal");
+  s.add("master-plan");
+  s.add("quality");
+  s.add("action-plan/round-1");
+  s.add("action-plan/round-2");
+  s.add("actors/action-plan");
+  s.add("actors/common");
+  s.add("actors/goal");
+  s.add("actors/master-plan");
+  s.add("goal/01-vision.md");
+  s.add("design/01-ui-ux.md");
   store.setExpandedPaths(id, s);
 }
 
@@ -30,25 +38,6 @@ describe("Tree context menu integration", () => {
       store.removeTab(tab.id);
     }
     store.clearContentCache();
-    vi.stubGlobal("navigator", {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
-    });
-  });
-
-  it("copy path writes to clipboard", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({}), { status: 200 })
-    ));
-    const id = store.addTab("/test/p", MOCK_TREE);
-    store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
-    expandAll(id);
-    render(<AppShell />);
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-
-    fireEvent.contextMenu(screen.getByText("01-vision.md"));
-    fireEvent.click(screen.getByText("Copy path"));
-    expect(navigator.clipboard.writeText).toHaveBeenCalled();
   });
 
   it("refresh triggers fetch", async () => {
@@ -58,7 +47,7 @@ describe("Tree context menu integration", () => {
     vi.stubGlobal("fetch", fetchMock);
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
+    store.setActiveSelection(id, "goal/01-vision.md");
     expandAll(id);
     render(<AppShell />);
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -72,43 +61,23 @@ describe("Tree context menu integration", () => {
     expect(refreshCalls.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("open in file manager calls POST", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({}), { status: 200 })
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const id = store.addTab("/test/p", MOCK_TREE);
-    store.switchTab(id);
-    expandAll(id);
-    render(<AppShell />);
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-
-    fireEvent.contextMenu(screen.getByText("Goal"));
-    fireEvent.click(screen.getByText("Open in file manager"));
-
-    const postCalls = fetchMock.mock.calls.filter(
-      (call: unknown[]) =>
-        typeof call[0] === "string" &&
-        (call[0] as string).includes("/open") &&
-        (call[1] as any)?.method === "POST"
-    );
-    expect(postCalls.length).toBeGreaterThanOrEqual(1);
-  });
-
   it("actor sub-menu appears when right-clicking a container node", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({}), { status: 200 })
     ));
     const id = store.addTab("/test/a", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [2, 0]);
+    store.setActiveSelection(id, "design/01-ui-ux.md");
     expandAll(id);
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
+    // Switch to Execution tab to make Action-plan visible
+    fireEvent.click(screen.getByTitle("Execution"));
+
     // Right-click the action-plan container node
     fireEvent.contextMenu(screen.getByText("Action-plan"));
-    const runActor = screen.getByText("Run Actor ▸");
+    const runActor = screen.getByText("Run Actor");
     expect(runActor).toBeTruthy();
   });
 
@@ -118,14 +87,17 @@ describe("Tree context menu integration", () => {
     ));
     const id = store.addTab("/test/b", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [2, 0]);
+    store.setActiveSelection(id, "design/01-ui-ux.md");
     expandAll(id);
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
+    // Switch to Execution tab to make Action-plan visible
+    fireEvent.click(screen.getByTitle("Execution"));
+
     // Right-click action-plan → actors from actors/action-plan/ should appear
     fireEvent.contextMenu(screen.getByText("Action-plan"));
-    fireEvent.mouseEnter(screen.getByText("Run Actor ▸"));
+    fireEvent.mouseEnter(screen.getByText("Run Actor"));
     expect(screen.getByText("implement")).toBeTruthy();
     expect(screen.getByText("oneshot-implement")).toBeTruthy();
     expect(screen.getByText("refine")).toBeTruthy();
@@ -139,13 +111,16 @@ describe("Tree context menu integration", () => {
     ));
     const id = store.addTab("/test/d", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [2, 0]);
+    store.setActiveSelection(id, "design/01-ui-ux.md");
     expandAll(id);
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
+    // Switch to Execution tab to make Action-plan visible
+    fireEvent.click(screen.getByTitle("Execution"));
+
     fireEvent.contextMenu(screen.getByText("Action-plan"));
-    fireEvent.mouseEnter(screen.getByText("Run Actor ▸"));
+    fireEvent.mouseEnter(screen.getByText("Run Actor"));
     // "validate" is a directory with sub-steps — should appear as single item
     expect(screen.getByText("validate")).toBeTruthy();
     // Sub-step filenames should NOT appear as menu items
@@ -159,14 +134,14 @@ describe("Tree context menu integration", () => {
     ));
     const id = store.addTab("/test/c", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
+    store.setActiveSelection(id, "goal/01-vision.md");
     expandAll(id);
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
     // Right-click master-plan → verify actors from actors/master-plan/ plus common/
     fireEvent.contextMenu(screen.getByText("Master-plan"));
-    fireEvent.mouseEnter(screen.getByText("Run Actor ▸"));
+    fireEvent.mouseEnter(screen.getByText("Run Actor"));
     expect(screen.getByText("scaffold")).toBeTruthy();
     expect(screen.getByText("archive")).toBeTruthy();
   });

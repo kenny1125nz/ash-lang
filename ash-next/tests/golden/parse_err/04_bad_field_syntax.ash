@@ -1,0 +1,3 @@
+interface Gate {
+  ok bool
+}

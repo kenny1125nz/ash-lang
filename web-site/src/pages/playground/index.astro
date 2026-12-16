@@ -1,18 +1,34 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
-const exampleCode = `#!js-echo:0.1.0
+const exampleCode = `# Ash language playground
+type Verdict = "approve" | "revise" | "reject"
 
-print "=== Ash Playground ==="
+input task: text = "check the login page"
+input checks: text[] = ["login", "search", "footer"]
 
-TASKS = ["Check login", "Test search", "Review footer"]
-for TASK in TASKS {
-  do "Navigate and \${TASK}"
-  print "Task: \${TASK}"
-  print "Result: \${stdout}"
+flow classify(item: text) -> Verdict {
+  print "Reviewing {item}"
+  when item {
+    "login": return "approve"
+    "search": return "revise"
+    else: return "reject"
+  }
 }
 
-print "Completed \${len(TASKS)} tasks"`;
+flow main() {
+  for each check in checks {
+    verdict = classify(check)
+    when verdict {
+      "approve": print "{check}: approved"
+      "revise": print "{check}: needs revision"
+      "reject": print "{check}: rejected"
+    }
+  }
+  note = do "Summarize {task}" -> text
+  print "Note: {note}"
+  print "Completed {checks}"
+}`;
 ---
 
 <BaseLayout title="Playground">
@@ -20,8 +36,8 @@ print "Completed \${len(TASKS)} tasks"`;
     <div class="max-w-7xl mx-auto">
       <h1 class="text-2xl md:text-3xl font-bold mb-2">Playground</h1>
       <p class="text-text-secondary text-sm md:text-base mb-6">
-        Write and run Ash scripts in your browser, or use the REPL for interactive experimentation.
-        The built-in <code class="text-accent-green">js-echo</code> agent echoes your prompt back.
+        Write and run Ash v0 scripts in your browser, or use the REPL for interactive experimentation.
+        The built-in <code class="text-accent-green">echo</code> agent echoes your prompt back.
       </p>
 
       <div class="flex gap-0 border-b-2 border-border mb-0">

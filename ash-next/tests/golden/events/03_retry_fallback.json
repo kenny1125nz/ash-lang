@@ -1,0 +1,16 @@
+{
+  "phase": "events",
+  "expect": "ok",
+  "stdout": [
+    "backup"
+  ],
+  "events_include": [
+    "run_start",
+    "call_start",
+    "retry",
+    "fallback",
+    "call_end",
+    "print",
+    "run_end"
+  ]
+}

@@ -12,7 +12,8 @@ function renderTree(tree: TreeNode) {
     <ProjectTree
       root={tree}
       activeSelection={null}
-      expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
+      expandedPaths={new Set(["", "action-plan"])}
+      containerFilter={[]}
       onSelect={noop}
       onToggleExpand={noop}
       onContextMenu={noop}
@@ -43,7 +44,8 @@ describe("Run buttons", () => {
       <ProjectTree
         root={tree}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([]), JSON.stringify([0])])}
+        expandedPaths={new Set(["", "action-plan"])}
+        containerFilter={[]}
         onSelect={noop}
         onToggleExpand={noop}
         onContextMenu={noop}
@@ -103,7 +105,8 @@ describe("Branch aggregates", () => {
       <ProjectTree
         root={{ name: "p", children: [{ name: "Action-plan", children }] }}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
+        containerFilter={[]}
         onSelect={noop}
         onToggleExpand={noop}
         onContextMenu={noop}

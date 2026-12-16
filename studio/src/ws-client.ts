@@ -2,10 +2,24 @@ import { store } from "./store/store";
 import { WS_ORIGIN, ASHD_ORIGIN } from "./config";
 import { TreeNode } from "./types";
 
+let instructBuffer: string[] = [];
+
+export function onInstructLine(line: string) {
+  instructBuffer.push(line);
+}
+
+export function flushInstructBuffer(): string[] {
+  const buf = instructBuffer;
+  instructBuffer = [];
+  return buf;
+}
+
 export function openTabSocket(
   tabId: string,
   projectId: string,
   onRefresh: () => void,
+  onInstructLine?: (line: string) => void,
+  onInstructComplete?: (result: { instruction?: string; file_path?: string; stderr?: string; exit_code?: number | null }) => void,
 ) {
   closeTabSocket(tabId);
 
@@ -46,6 +60,16 @@ export function openTabSocket(
           }
         } else if (data.op === "tree") {
           handleTreeOp(tabId, data, onRefresh);
+        } else if (data.op === "instruct_line") {
+          instructBuffer.push(data.line);
+          onInstructLine?.(data.line);
+        } else if (data.op === "instruct_complete") {
+          onInstructComplete?.({
+            instruction: data.instruction,
+            file_path: data.file_path,
+            stderr: data.stderr,
+            exit_code: data.exit_code,
+          });
         }
       } catch {
         // ignore malformed messages

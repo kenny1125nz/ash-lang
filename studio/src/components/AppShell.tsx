@@ -1,18 +1,16 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { store } from "../store/store";
 import { StoreState, TreeNode } from "../types";
 import { TabBar } from "./TabBar";
-import { ProjectTree } from "./ProjectTree";
 import { TreeContextMenu, MenuItem } from "./TreeContextMenu";
-import { MainContent } from "./MainContent";
 import { StatusBar } from "./StatusBar";
 import { ProjectOpenOverlay } from "./ProjectOpenOverlay";
 import { ConfirmationDialog } from "./ConfirmationDialog";
-import { Sidebar, SidebarTab, getContainersForTab } from "./Sidebar";
 import { RightPanel, HistoryEntry, ProcessEntry } from "./RightPanel";
 import { NewArtifactModal } from "./NewArtifactModal";
+import { ProjectView } from "./ProjectView";
 import { ASHD_ORIGIN } from "../config";
-import { openTabSocket, closeTabSocket } from "../ws-client";
+import { openTabSocket, flushInstructBuffer } from "../ws-client";
 import { toDirName } from "../path-utils";
 
 interface OpenResult {
@@ -28,26 +26,10 @@ function countRunning(node: TreeNode | null): number {
   return node.children.reduce((sum, c) => sum + countRunning(c), 0);
 }
 
-function hasRunningDescendant(node: TreeNode | null): boolean {
-  if (!node) return false;
-  if (node.status === "running") return true;
-  if (!node.children) return false;
-  return node.children.some(hasRunningDescendant);
-}
-
-function containerHasRunning(root: TreeNode | null, containers: string[]): boolean {
-  if (!root?.children) return false;
-  return root.children.some(
-    (c) => containers.some((cont) => c.name.toLowerCase() === cont.toLowerCase()) && hasRunningDescendant(c)
-  );
-}
-
 export function AppShell() {
   const [snapshot, setSnapshot] = useState<StoreState>(store.getState());
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab | null>(null);
   const [showOverlay, setShowOverlay] = useState(false);
   const [confirmBarePath, setConfirmBarePath] = useState<string | null>(null);
-  const [treeWidth, setTreeWidth] = useState(260);
   const [rightCollapsed, setRightCollapsed] = useState(true);
   const [rightWidth, setRightWidth] = useState(300);
   const [contentRefreshKey, setContentRefreshKey] = useState(0);
@@ -83,10 +65,53 @@ export function AppShell() {
     const cleanupMap = cleanupsRef.current;
     for (const tab of tabs) {
       if (tab.treeRoot && !cleanupMap.has(tab.id) && tab.projectPath) {
+        let currentInstructId: string | null = null;
         const cleanup = openTabSocket(
           tab.id,
           tab.projectPath,
-          () => setContentRefreshKey((k) => k + 1)
+          () => setContentRefreshKey((k) => k + 1),
+          (line) => {
+            if (!currentInstructId) {
+              currentInstructId = crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+              setHistory((prev) => [{
+                id: currentInstructId!,
+                instruction: "",
+                filePath: "",
+                timestamp: new Date().toISOString(),
+                outcome: "running",
+                output: line,
+              }, ...prev]);
+            } else {
+              setHistory((prev) => prev.map((e) =>
+                e.id === currentInstructId
+                  ? { ...e, output: e.output ? e.output + '\n' + line : line }
+                  : e
+              ));
+            }
+          },
+          (result) => {
+            const lines = flushInstructBuffer();
+            const id = currentInstructId || crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            setHistory((prev) => {
+              const existing = prev.find((e) => e.id === id);
+              if (existing) {
+                return prev.map((e) =>
+                  e.id === id
+                    ? { ...e, instruction: result.instruction || e.instruction, filePath: result.file_path || e.filePath, outcome: result.exit_code ? "failed" : "passed" as const, output: lines.join('\n') || e.output }
+                    : e
+                );
+              }
+              return [{
+                id,
+                instruction: result.instruction || "",
+                filePath: result.file_path || "",
+                timestamp: new Date().toISOString(),
+                outcome: result.exit_code ? "failed" : "passed",
+                output: lines.join('\n'),
+              }, ...prev];
+            });
+            currentInstructId = null;
+          },
         );
         cleanupMap.set(tab.id, cleanup);
       }
@@ -152,23 +177,6 @@ export function AppShell() {
     []
   );
 
-  const handleResizeMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = treeWidth;
-    const onMouseMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      const newWidth = Math.max(120, Math.min(600, startWidth + delta));
-      setTreeWidth(newWidth);
-    };
-    const onMouseUp = () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
-    };
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
-  }, [treeWidth]);
-
   const handleRightResizeMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -190,29 +198,16 @@ export function AppShell() {
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
 
-  const [menuPos, setMenuPos] = useState<{ x: number; y: number; path: number[]; node: TreeNode } | null>(null);
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number; path: string; node: TreeNode } | null>(null);
 
-  const handleTreeContextMenu = useCallback((path: number[], node: TreeNode, x: number, y: number) => {
+  const handleTreeContextMenu = useCallback((path: string, node: TreeNode, x: number, y: number) => {
     setMenuPos({ x, y, path, node });
   }, []);
 
-  const handleRunTask = useCallback(async (path: number[], node: TreeNode) => {
+  const handleRunTask = useCallback(async (path: string, node: TreeNode) => {
     if (!activeTabRef.current) return;
     const tab = activeTabRef.current;
-    const treeRoot = tab.treeRoot;
-    if (!treeRoot) return;
-
-    const parts: string[] = [];
-    let current = treeRoot;
-    for (let i = 0; i < path.length; i++) {
-      current = current.children![path[i]];
-      if (i < path.length - 1 || current.children) {
-        parts.push(toDirName(current.name));
-      }
-    }
-    parts.push(node.name);
-    const taskPath = `.ash/${parts.join("/")}`;
-
+    const taskPath = `.ash/${path}`;
     try {
       await fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/run`, {
         method: "POST",
@@ -228,14 +223,6 @@ export function AppShell() {
     setMenuPos(null);
   }, []);
 
-  const handleCopyPath = useCallback(() => {
-    if (!menuPos) return;
-    const tab = activeTabRef.current;
-    if (!tab?.treeRoot) return;
-    const path = reconstructPath(tab.treeRoot, menuPos.path);
-    navigator.clipboard.writeText(path).catch(() => {});
-  }, [menuPos]);
-
   const handleRefresh = useCallback(async () => {
     const tab = activeTabRef.current;
     if (!tab) return;
@@ -248,64 +235,15 @@ export function AppShell() {
     } catch {}
   }, []);
 
-  const handleOpenInFileManager = useCallback(() => {
-    if (!menuPos) return;
-    const tab = activeTabRef.current;
-    if (!tab?.treeRoot) return;
-    const path = reconstructPath(tab.treeRoot, menuPos.path);
-    fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(tab.projectPath)}/open`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
-    }).catch(() => {});
-  }, [menuPos]);
-
-  let treeEl: React.ReactNode = null;
   let statusPath: string | null = null;
   let treeRoot: TreeNode | null = null;
-  let selectionPath: number[] = [];
-  let projectId = "";
 
   if (activeTab) {
     statusPath = activeTab.treeRoot?.name || activeTab.projectPath;
-    projectId = activeTab.projectPath;
     treeRoot = activeTab.treeRoot;
-    selectionPath = activeTab.activeSelection || [];
-
-    const containerFilter = sidebarTab ? getContainersForTab(sidebarTab) : undefined;
-
-    treeEl = (
-      <ProjectTree
-        root={activeTab.treeRoot}
-        activeSelection={activeTab.activeSelection}
-        expandedPaths={activeTab.expandedPaths}
-        containerFilter={containerFilter}
-        onSelect={(selection) => store.setActiveSelection(activeTab.id, selection)}
-        onToggleExpand={(path) => {
-          const key = JSON.stringify(path);
-          const next = new Set(activeTab.expandedPaths);
-          if (next.has(key)) next.delete(key);
-          else next.add(key);
-          store.setExpandedPaths(activeTab.id, next);
-        }}
-        onContextMenu={handleTreeContextMenu}
-        onRunTask={handleRunTask}
-      />
-    );
   }
 
   const runningCount = treeRoot ? countRunning(treeRoot) : 0;
-
-  const runningTabs = useMemo(() => {
-    const tabs = new Set<SidebarTab>();
-    if (!treeRoot) return tabs;
-    for (const tab of ["planning", "execution", "actors"] as SidebarTab[]) {
-      if (containerHasRunning(treeRoot, getContainersForTab(tab))) {
-        tabs.add(tab);
-      }
-    }
-    return tabs;
-  }, [treeRoot]);
 
   const handleRunActor = useCallback(async (actorPath: string, taskPath?: string) => {
     if (!activeTabRef.current) return;
@@ -327,16 +265,17 @@ export function AppShell() {
 
   const handleInspect = useCallback((taskId: string) => {
     if (!activeTabRef.current?.treeRoot) return;
-    const findNode = (node: TreeNode): number[] | null => {
-      if (node.last_run?.task_id === taskId) return [];
+    const findNode = (node: TreeNode, prefix: string): string | null => {
+      if (node.last_run?.task_id === taskId) return prefix;
       if (!node.children) return null;
-      for (let i = 0; i < node.children.length; i++) {
-        const found = findNode(node.children[i]);
-        if (found !== null) return [i, ...found];
+      for (const child of node.children) {
+        const childPrefix = prefix ? `${prefix}/${toDirName(child.name)}` : toDirName(child.name);
+        const found = findNode(child, childPrefix);
+        if (found !== null) return found;
       }
       return null;
     };
-    const path = findNode(activeTabRef.current.treeRoot);
+    const path = findNode(activeTabRef.current.treeRoot, "");
     if (path !== null && activeTabRef.current) {
       store.setActiveSelection(activeTabRef.current.id, path);
     }
@@ -408,20 +347,11 @@ export function AppShell() {
 
   let contextMenuItems: MenuItem[] = [];
   if (menuPos && treeRoot) {
-    const isRoot = menuPos.path.length === 0;
+    const isRoot = menuPos.path === "";
     const isContainer = !!menuPos.node.children;
-    contextMenuItems = [
-      { label: "Copy path", action: handleCopyPath },
-      { label: "Refresh", action: handleRefresh },
-    ];
-    if (!isRoot) {
-      contextMenuItems.push({ label: "Open in file manager", action: handleOpenInFileManager });
-    }
-
-    // "New" sub-menu for container nodes and project root
     if (isRoot || (isContainer && menuPos.node.name.toLowerCase() !== "actors")) {
       contextMenuItems.push({
-        label: "New ▸",
+        label: "New",
         children: ARTIFACT_TYPES.map((type) => ({
           label: type,
           action: () => handleNewArtifactOpen(type),
@@ -429,11 +359,12 @@ export function AppShell() {
       });
     }
 
-    // Build actor sub-menu from tree data
+    contextMenuItems.push({ label: "Refresh", action: handleRefresh });
+
     const actorItems = buildActorMenuItems(treeRoot, menuPos.node, menuPos.path, handleRunActor);
     if (actorItems.length > 0) {
       contextMenuItems.push({
-        label: "Run Actor ▸",
+        label: "Run Actor",
         children: actorItems,
       });
     }
@@ -443,8 +374,6 @@ export function AppShell() {
       <div
         className="app-shell"
         style={{
-          "--tree-width": `${treeWidth}px`,
-          "--sidebar-width": "48px",
           "--right-resize": rightCollapsed ? "0px" : "4px",
           "--right-width": rightCollapsed ? "0px" : `${rightWidth}px`,
         } as React.CSSProperties}
@@ -454,11 +383,6 @@ export function AppShell() {
           ashd unavailable — retrying…
         </div>
       )}
-      <Sidebar
-        activeTab={sidebarTab}
-        onTabChange={setSidebarTab}
-        runningTabs={runningTabs}
-      />
       <TabBar
         tabs={snapshot.tabs}
         activeTabId={snapshot.activeTabId}
@@ -467,16 +391,16 @@ export function AppShell() {
         onNewProject={handleNewProject}
         onToggleRightPanel={handleRightToggle}
       />
-      <div className="tree-panel">
-        {treeEl}
-      </div>
-      <div className="resize-handle" onMouseDown={handleResizeMouseDown} />
-      <MainContent
-        treeRoot={treeRoot}
-        selectionPath={selectionPath}
-        projectId={projectId}
-        contentRefreshKey={contentRefreshKey}
-      />
+      {activeTab ? (
+        <ProjectView
+          activeTab={activeTab}
+          onContextMenu={handleTreeContextMenu}
+          onRunTask={handleRunTask}
+          contentRefreshKey={contentRefreshKey}
+        />
+      ) : (
+        <div className="project-view" />
+      )}
       {!rightCollapsed && <div className="resize-handle resize-handle--right" onMouseDown={handleRightResizeMouseDown} />}
       <RightPanel
         history={history}
@@ -537,75 +461,26 @@ export function AppShell() {
   );
 }
 
-function reconstructPath(root: TreeNode, path: number[]): string {
-  const parts: string[] = [];
-  let node = root;
-  for (let i = 0; i < path.length; i++) {
-    node = node.children![path[i]];
-    parts.push(toDirName(node.name));
-  }
-  return `.ash/${parts.join("/")}`;
-}
-
-function getParentName(root: TreeNode | null, path: number[]): string | null {
-  if (!root || path.length < 2) return null;
-  const parentPath = path.slice(0, -1);
-  let node = root;
-  for (const idx of parentPath) {
-    if (!node.children) return null;
-    node = node.children[idx];
-  }
-  return node.name;
-}
-
-function reconstructTaskPath(root: TreeNode, path: number[], node: TreeNode): string {
-  const parts: string[] = [];
-  let current = root;
-  for (let i = 0; i < path.length; i++) {
-    current = current.children![path[i]];
-    if (i < path.length - 1 || current.children) {
-      parts.push(toDirName(current.name));
-    }
-  }
-  parts.push(node.name);
-  return `.ash/${parts.join("/")}`;
-}
-
 function buildActorMenuItems(
   treeRoot: TreeNode,
   node: TreeNode,
-  path: number[],
+  path: string,
   onRunActor: (actorPath: string, taskPath?: string) => void,
 ): MenuItem[] {
-  const isContainer = !!node.children;
-  const parentName = getParentName(treeRoot, path);
+  if (node.name.toLowerCase() === "actors") return [];
 
-  // Skip actor menu if right-clicked within the Actors tree itself
-  if (parentName && parentName.toLowerCase() === "actors") return [];
-  if (isContainer && node.name.toLowerCase() === "actors") return [];
+  const firstSlash = path.indexOf("/");
+  const containerName = firstSlash < 0 ? path : path.slice(0, firstSlash);
 
-  // For container nodes use their own name; for leaf nodes use the parent name
-  let containerName: string | null;
-  if (isContainer) {
-    containerName = toDirName(node.name);
-  } else {
-    if (!parentName) return [];
-    containerName = toDirName(parentName);
-  }
-
-  // Find the Actors node (handle either case)
   const actorsNode = treeRoot.children?.find((c) => c.name.toLowerCase() === "actors");
   if (!actorsNode?.children) return [];
 
-  // Build task path if right-clicked on a file (leaf)
-  const taskPath = isContainer ? undefined : reconstructTaskPath(treeRoot, path, node);
+  const taskPath = node.children ? undefined : `.ash/${path}`;
 
-  // Find container-specific actor set
   const containerActors = actorsNode.children.find(
-    (c) => c.name.toLowerCase() === containerName.toLowerCase(),
+    (c) => c.name.toLowerCase() === containerName?.toLowerCase(),
   );
 
-  // Find universal actors (common/ and root-level files under actors/)
   const commonActors = actorsNode.children.find((c) => c.name.toLowerCase() === "common");
   const rootActors = actorsNode.children.filter((c) => !c.children && c.name.endsWith(".md"));
 
@@ -614,7 +489,6 @@ function buildActorMenuItems(
   function addActors(nodes: TreeNode[], baseActorPath: string) {
     for (const child of nodes) {
       if (child.children) {
-        // Multi-step actor (directory) — collapse to single item
         const name = child.name.replace(/\.md$/i, "");
         items.push({
           label: name,

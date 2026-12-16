@@ -9,22 +9,24 @@ let runningProcess: child_process.ChildProcess | null = null;
 let binaryPath: string | null = null;
 let diagnosticCollection: vscode.DiagnosticCollection;
 
-const ERROR_RE = /^parse error: (.+) at (\d+):(\d+)$/;
+const DIAG_RE = /^(\d+):(\d+): (.+?) \[([A-Z0-9_]+)\]$/;
 
 const INSTALL_INSTRUCTIONS =
   "Install via npm: npm i -g @ash-lang/cli  |  GitHub Releases: https://github.com/kenny1125nz/ash-lang/releases";
 
 function resolveBinaryPath(extensionPath: string): string | null {
   const whichCmd = os.platform() === "win32" ? "where" : "which";
-  try {
-    const result = child_process
-      .execSync(`${whichCmd} ash`, { encoding: "utf8", timeout: 3000 })
-      .trim();
-    if (result) {
-      return "ash";
+  for (const candidate of ["ash", "ash-next"]) {
+    try {
+      const result = child_process
+        .execSync(`${whichCmd} ${candidate}`, { encoding: "utf8", timeout: 3000 })
+        .trim();
+      if (result) {
+        return result.split(/\r?\n/)[0];
+      }
+    } catch {
+      // not on PATH
     }
-  } catch {
-    // not on PATH
   }
 
   const platform = os.platform();
@@ -144,6 +146,74 @@ function stopRunningProcess(): void {
   runningProcess = null;
 }
 
+function makeDiagnostic(
+  lineNum: number,
+  colNum: number,
+  message: string,
+  code?: string,
+): vscode.Diagnostic {
+  // CLI diagnostics are 1-based; VS Code positions are 0-based.
+  const line = Math.max(0, lineNum - 1);
+  const col = Math.max(0, colNum - 1);
+  const range = new vscode.Range(line, col, line, col + 1);
+  const diagnostic = new vscode.Diagnostic(
+    range,
+    message,
+    vscode.DiagnosticSeverity.Error,
+  );
+  if (code) diagnostic.code = code;
+  return diagnostic;
+}
+
+function parseCheckDiagnostics(
+  stdout: string,
+  stderr: string,
+): vscode.Diagnostic[] {
+  const diagnostics: vscode.Diagnostic[] = [];
+  const trimmed = stdout.trim();
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed) as Array<{
+        code?: string;
+        message?: string;
+        line?: number;
+        column?: number;
+      }>;
+      for (const item of parsed) {
+        diagnostics.push(
+          makeDiagnostic(
+            item.line ?? 1,
+            item.column ?? 1,
+            item.message ?? "Ash check error",
+            item.code,
+          ),
+        );
+      }
+      return diagnostics;
+    } catch {
+      // fall through to stderr parsing
+    }
+  }
+  for (const rawLine of stderr.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = line.match(DIAG_RE);
+    if (match) {
+      diagnostics.push(
+        makeDiagnostic(
+          parseInt(match[1], 10),
+          parseInt(match[2], 10),
+          match[3],
+          match[4],
+        ),
+      );
+    } else {
+      diagnostics.push(makeDiagnostic(1, 1, line));
+    }
+  }
+  return diagnostics;
+}
+
 function validateDocument(document: vscode.TextDocument): void {
   if (!binaryPath || document.languageId !== "ash") return;
 
@@ -153,29 +223,13 @@ function validateDocument(document: vscode.TextDocument): void {
 
   child_process.execFile(
     binaryPath,
-    ["--check", filePath],
+    ["check", filePath, "--json"],
     { cwd, timeout: 10000 },
-    (err, _stdout, stderr) => {
-      const diagnostics: vscode.Diagnostic[] = [];
-
-      if (err && stderr) {
-        for (const line of stderr.split("\n")) {
-          const m = line.match(ERROR_RE);
-          if (m) {
-            const message = m[1];
-            const lineNum = parseInt(m[2], 10);
-            const colNum = parseInt(m[3], 10);
-            const range = new vscode.Range(
-              lineNum, colNum,
-              lineNum, colNum + 1,
-            );
-            diagnostics.push(
-              new vscode.Diagnostic(range, message, vscode.DiagnosticSeverity.Error),
-            );
-          }
-        }
-      }
-
+    (_err, stdout, stderr) => {
+      const diagnostics = parseCheckDiagnostics(
+        stdout?.toString() ?? "",
+        stderr?.toString() ?? "",
+      );
       diagnosticCollection.set(uri, diagnostics.length > 0 ? diagnostics : undefined);
     },
   );
@@ -208,7 +262,7 @@ export function activate(context: vscode.ExtensionContext) {
     }
     const filePath = editor.document.uri.fsPath;
     const cwd = path.dirname(filePath);
-    executeAsh([filePath], cwd);
+    executeAsh(["run", filePath], cwd);
   });
 
   const checkScript = vscode.commands.registerCommand(
@@ -228,7 +282,7 @@ export function activate(context: vscode.ExtensionContext) {
       const filePath = editor.document.uri.fsPath;
       const cwd = path.dirname(filePath);
       validateDocument(editor.document);
-      executeAsh(["--dry-run", filePath], cwd, "dry-run");
+      executeAsh(["check", filePath], cwd, "check");
     },
   );
 

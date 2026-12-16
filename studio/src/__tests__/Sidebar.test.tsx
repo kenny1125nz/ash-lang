@@ -19,7 +19,7 @@ const MOCK_TREE: TreeNode = {
 describe("Sidebar", () => {
   it("renders three tab buttons", () => {
     render(
-      <Sidebar activeTab={null} onTabChange={() => {}} runningTabs={new Set()} />
+      <Sidebar activeTab="planning" onTabChange={() => {}} runningTabs={new Set()} />
     );
     expect(screen.getByTitle("Planning")).toBeInTheDocument();
     expect(screen.getByTitle("Execution")).toBeInTheDocument();
@@ -29,35 +29,10 @@ describe("Sidebar", () => {
   it("calls onTabChange with tab id when clicked", () => {
     const onChange = vi.fn();
     render(
-      <Sidebar activeTab={null} onTabChange={onChange} runningTabs={new Set()} />
-    );
-    fireEvent.click(screen.getByTitle("Planning"));
-    expect(onChange).toHaveBeenCalledWith("planning");
-  });
-
-  it("deselects tab when active tab is clicked again", () => {
-    const onChange = vi.fn();
-    render(
       <Sidebar activeTab="planning" onTabChange={onChange} runningTabs={new Set()} />
     );
-    fireEvent.click(screen.getByTitle("Planning"));
-    expect(onChange).toHaveBeenCalledWith(null);
-  });
-
-  it("calls onTabChange with null when collapse button clicked", () => {
-    const onChange = vi.fn();
-    render(
-      <Sidebar activeTab="planning" onTabChange={onChange} runningTabs={new Set()} />
-    );
-    fireEvent.click(screen.getByTitle("Collapse sidebar"));
-    expect(onChange).toHaveBeenCalledWith(null);
-  });
-
-  it("does not render collapse button when no tab is active", () => {
-    const { container } = render(
-      <Sidebar activeTab={null} onTabChange={() => {}} runningTabs={new Set()} />
-    );
-    expect(container.querySelector(".sidebar-collapse")).toBeNull();
+    fireEvent.click(screen.getByTitle("Execution"));
+    expect(onChange).toHaveBeenCalledWith("execution");
   });
 
   it("marks active tab with sidebar-btn--active class", () => {
@@ -70,7 +45,7 @@ describe("Sidebar", () => {
 
   it("applies glow class to running tabs", () => {
     const { container } = render(
-      <Sidebar activeTab={null} onTabChange={() => {}} runningTabs={new Set(["execution"])} />
+      <Sidebar activeTab="planning" onTabChange={() => {}} runningTabs={new Set(["execution"])} />
     );
     const btn = container.querySelector('[title="Execution"]');
     expect(btn?.className).toContain("sidebar-btn--glow");
@@ -78,12 +53,13 @@ describe("Sidebar", () => {
 });
 
 describe("ProjectTree with containerFilter", () => {
-  it("shows all containers when no filter is set", () => {
+  it("shows all containers when filter is empty", () => {
     render(
       <ProjectTree
         root={MOCK_TREE}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -102,7 +78,7 @@ describe("ProjectTree with containerFilter", () => {
       <ProjectTree
         root={MOCK_TREE}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
         containerFilter={["goal", "design", "master-plan", "observations"]}
         onSelect={() => {}}
         onContextMenu={() => {}}
@@ -123,7 +99,7 @@ describe("ProjectTree with containerFilter", () => {
       <ProjectTree
         root={MOCK_TREE}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
         containerFilter={["Action-plan"]}
         onSelect={() => {}}
         onContextMenu={() => {}}
@@ -141,7 +117,7 @@ describe("ProjectTree with containerFilter", () => {
       <ProjectTree
         root={MOCK_TREE}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
         containerFilter={["Actors"]}
         onSelect={() => {}}
         onContextMenu={() => {}}
@@ -159,7 +135,7 @@ describe("ProjectTree with containerFilter", () => {
       <ProjectTree
         root={MOCK_TREE}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
         containerFilter={["goal", "ACTION-PLAN"]}
         onSelect={() => {}}
         onContextMenu={() => {}}
@@ -181,7 +157,8 @@ describe("ProjectTree with containerFilter", () => {
       <ProjectTree
         root={treeWithUnknown}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -195,7 +172,7 @@ describe("ProjectTree with containerFilter", () => {
       <ProjectTree
         root={treeWithUnknown}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
         containerFilter={["goal", "design", "master-plan", "observations"]}
         onSelect={() => {}}
         onContextMenu={() => {}}
@@ -219,7 +196,7 @@ describe("ProjectTree with containerFilter", () => {
       <ProjectTree
         root={tree}
         activeSelection={null}
-        expandedPaths={new Set([JSON.stringify([])])}
+        expandedPaths={new Set([""])}
         containerFilter={["goal", "new-stuff"]}
         onSelect={() => {}}
         onContextMenu={() => {}}

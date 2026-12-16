@@ -1,0 +1,10 @@
+{
+  "phase": "check",
+  "expect": "error",
+  "diagnostics": [
+    {
+      "code": "E_FALLBACK_INCOMPATIBLE",
+      "line": 4
+    }
+  ]
+}

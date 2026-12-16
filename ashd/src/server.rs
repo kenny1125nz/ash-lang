@@ -1,6 +1,38 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+fn strip_ansi(s: &str) -> String {
+    let mut result = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            match chars.peek() {
+                Some('[') => {
+                    chars.next();
+                    while let Some(&n) = chars.peek() {
+                        if n.is_ascii_alphabetic() || n == '~' {
+                            chars.next();
+                            break;
+                        }
+                        chars.next();
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(&n) = chars.peek() {
+                        if n == '\x07' { chars.next(); break; }
+                        chars.next();
+                    }
+                }
+                _ => {}
+            }
+        } else {
+            result.push(c);
+        }
+    }
+    result
+}
+
 use axum::{
     extract::{ws::{Message, WebSocketUpgrade}, Path, Query, State},
     http::StatusCode,
@@ -11,6 +43,7 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::broadcast;
 use tower_http::services::ServeDir;
 
@@ -286,29 +319,96 @@ async fn instruct_handler(
     }
 
     let instruction = payload.instruction;
-    let abs_path_str = canonical.to_string_lossy().to_string();
+    let file_path_str = payload.file_path;
     let project_dir_str = project_canonical.to_string_lossy().to_string();
 
-    tokio::spawn(async move {
-        let result = tokio::process::Command::new("opencode")
-            .arg("run")
-            .arg(&instruction)
-            .arg("--file")
-            .arg(&abs_path_str)
-            .arg("--dir")
-            .arg(&project_dir_str)
-            .spawn();
+    let instr = instruction.clone();
+    let fpath = file_path_str.clone();
 
-        match result {
-            Ok(mut child) => {
-                if let Err(e) = child.wait().await {
-                    log::error!("opencode process error: {}", e);
-                }
-            }
+    let mut prompt = instruction;
+    if let Some(ref lr) = payload.line_range {
+        if let Ok((start, end)) = parse_line_range(lr) {
+            prompt = format!("{}\n\nlines {}..{} of {}", prompt, start, end, file_path_str);
+        }
+    } else {
+        prompt = format!("{}\n\nfile: {}", prompt, file_path_str);
+    }
+    log::info!("instruct: prompt= {}  project_root={} file={}", prompt, project_dir_str, file_path_str);
+
+    let ash_script = format!("do {:?}\n", prompt);
+    log::info!("instruct: ash script= {}", ash_script.trim());
+
+    let instruct_agent = std::env::var("ASHD_INSTRUCT_AGENT").unwrap_or_else(|_| "opencode".to_string());
+    let watcher = state.project_watcher.clone();
+    let pid = id.clone();
+    let dir = project_dir_str.clone();
+
+    tokio::spawn(async move {
+        log::info!("instruct: spawning ash --agent {} in dir={}", instruct_agent, dir);
+        let mut child = match tokio::process::Command::new("ash")
+            .arg("--agent")
+            .arg(&instruct_agent)
+            .current_dir(&dir)
+            .env("ASH_LOG", "warn")
+            .env("ASH_LOG_FILE", "/dev/stderr")
+            .env("PWD", &dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => c,
             Err(e) => {
-                log::error!("failed to spawn opencode: {}", e);
+                log::error!("instruct: failed to spawn ash: {}", e);
+                return;
+            }
+        };
+        log::info!("instruct: ash spawned ok");
+
+        if let Some(mut stdin) = child.stdin.take() {
+            match stdin.write_all(ash_script.as_bytes()).await {
+                Ok(_) => log::info!("instruct: script written to ash stdin"),
+                Err(e) => log::error!("instruct: failed to write to ash stdin: {}", e),
             }
         }
+
+        let mut stderr_buf = String::new();
+        if let Some(stderr) = child.stderr.take() {
+            let mut reader = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                let clean = strip_ansi(&line);
+                stderr_buf.push_str(&clean);
+                stderr_buf.push('\n');
+                let msg = serde_json::to_string(&json!({
+                    "op": "instruct_line",
+                    "line": clean,
+                })).unwrap_or_default();
+                watcher.broadcast_to_subscribers(&pid, &msg);
+            }
+        }
+
+        if let Some(stdout) = child.stdout.take() {
+            let mut reader = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                let clean = strip_ansi(&line);
+                let msg = serde_json::to_string(&json!({
+                    "op": "instruct_line",
+                    "line": clean,
+                })).unwrap_or_default();
+                watcher.broadcast_to_subscribers(&pid, &msg);
+            }
+        }
+
+        let exit_code = child.wait().await.ok().and_then(|s| s.code());
+        log::info!("instruct: ash exited with code={:?}", exit_code);
+        let msg = serde_json::to_string(&json!({
+            "op": "instruct_complete",
+            "exit_code": exit_code,
+            "stderr": strip_ansi(&stderr_buf),
+            "instruction": instr,
+            "file_path": fpath,
+        })).unwrap_or_default();
+        watcher.broadcast_to_subscribers(&pid, &msg);
     });
 
     Json(json!({ "ok": true })).into_response()

@@ -21,7 +21,7 @@ export interface Tab {
   id: string;
   projectPath: string;
   treeRoot: TreeNode | null;
-  activeSelection: number[] | null;
+  activeSelection: string | null;
   expandedPaths: Set<string>;
   wsSocket: WebSocket | null;
 }

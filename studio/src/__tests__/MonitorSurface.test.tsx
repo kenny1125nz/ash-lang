@@ -113,7 +113,7 @@ describe("MonitorSurface", () => {
         onRunTask={noop}
       />
     );
-    fireEvent.click(screen.getByText("01-task"));
+    fireEvent.click(screen.getByText("01-task.md"));
     expect(onSelect).toHaveBeenCalled();
   });
 });

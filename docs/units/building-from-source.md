@@ -4,10 +4,18 @@
 
 ## Building from Source
 
+Build the `ash-next` crate:
+
 ```bash
 git clone https://github.com/kenny1125nz/ash-lang.git
-cd ash
+cd ash-lang/ash-next
 cargo build --release
 ```
 
-Requirements: Rust 1.70+
+Run the test suite, including the golden conformance fixtures:
+
+```bash
+cargo test
+```
+
+Requirements: Rust stable (edition 2021).

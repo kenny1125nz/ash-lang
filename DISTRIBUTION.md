@@ -2,7 +2,7 @@
 
 ## 1. Build Pipeline
 
-One CI workflow builds the `ash` binary for all targets:
+One CI workflow builds the `ash` binary from `ash-next` for all targets:
 
 | Platform | Target |
 |----------|--------|
@@ -22,8 +22,8 @@ Output: `ash` (linux/mac) or `ash.exe` (windows) per platform.
 ```
 @ash-lang/cli/
   package.json          # name, bin, postinstall
-  postinstall.js         # detect platform → download correct binary from GitHub Releases
-  ash.js                 # shim: spawns the downloaded binary (used by "bin" field)
+  postinstall.js        # detect platform → download correct binary from GitHub Releases
+  ash.js                # shim: spawns the downloaded binary (used by "bin" field)
   README.md
 ```
 
@@ -41,7 +41,7 @@ Output: `ash` (linux/mac) or `ash.exe` (windows) per platform.
 vscode-ash/
   package.json           # extension manifest
   syntaxes/
-    ash.tmLanguage.json  # TextMate grammar from existing tokenizer
+    ash.tmLanguage.json  # TextMate grammar for Ash v0
   src/
     extension.ts         # activate: register commands, resolve binary, spawn process
   bin/                   # bundled binaries (one per platform, selected at runtime)
@@ -53,10 +53,10 @@ vscode-ash/
 ```
 
 **Features:**
-- Syntax highlighting for `.ash` files
-- Command: "Ash: Run Script" → runs active editor file
-- Command: "Ash: Check Script" → `--dry-run` mode
-- Task provider (optional): `.ash` files as build tasks
+- Syntax highlighting for Ash v0 `.ash` files
+- Command: "Ash: Run Script" → `ash run <file>`
+- Command: "Ash: Check Script" → `ash check <file> --json`
+- Command: "Ash: Stop Script" → stop the running process
 - Output shown in VS Code output channel or integrated terminal
 
 **Publish:** `vsce publish` from CI, uploaded to VS Code Marketplace.

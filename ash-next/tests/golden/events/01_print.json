@@ -1,0 +1,18 @@
+{
+  "phase": "events",
+  "expect": "ok",
+  "stdout": [
+    "hello",
+    "world"
+  ],
+  "events": [
+    "run_start",
+    "step_start",
+    "print",
+    "step_end",
+    "step_start",
+    "print",
+    "step_end",
+    "run_end"
+  ]
+}

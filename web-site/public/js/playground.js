@@ -1,10 +1,13 @@
 const atomicNotify = Atomics.notify || Atomics.wake;
 const ASH_KEYWORDS = new Set([
-  'do','with','for','in','if','else','print','exec','try','evaluate',
-  'accept','partial','fail','upto','fn','return','while','wait','within',
-  'compact','exit','break','continue','subagent','using','and','or','not',
+  'use','input','type','interface','agent','code','task','flow',
+  'purpose','eval','within','retry','fallback','run','output','instruct',
+  'with','model','think','cli','args','do','print','fail','done','next',
+  'recover','on','failure','if','else','when','for','each','in','up','to',
+  'times','otherwise','return','is','not','empty','and','or',
+  'text','number','bool','file','dir','nothing','true','false',
 ]);
-const ASH_BUILTINS = new Set(['len','env']);
+const ASH_BUILTINS = new Set([]);
 
 function escapeHtml(s) {
   return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -179,9 +182,7 @@ function replSubmit() {
   if (replBuffer.length === 0 && line.trim().startsWith('.') && line.trim().split(' ')[0] === '.help') {
     replOutputEl.innerHTML += '<span class="repl-prompt-line">&gt; .help</span><br>';
     replOutputEl.innerHTML += '.help &mdash; Show this help<br>';
-    replOutputEl.innerHTML += '.clear &mdash; Clear all variables<br>';
-    replOutputEl.innerHTML += '.vars &mdash; List all variables<br>';
-    replOutputEl.innerHTML += '.exit &mdash; Exit REPL<br>';
+    replOutputEl.innerHTML += '.clear &mdash; Clear the REPL buffer<br>';
     replOutputEl.scrollTop = replOutputEl.scrollHeight;
     return;
   }
@@ -336,26 +337,34 @@ function syncEditor() {
 }
 
 window.loadExample = function () {
-  editorEl.value = `#!js-echo:0.1.0
+  editorEl.value = `# Ash language playground
+type Verdict = "approve" | "revise" | "reject"
 
-# Ash language demo — variables, loops, conditionals, agent calls
-print "=== Ash Playground ==="
-print ""
+input task: text = "check the login page"
+input checks: text[] = ["login", "search", "footer"]
 
-TASKS = ["Check the login page", "Test the search feature", "Review the footer links"]
-print "Running \${len(TASKS)} automated checks..."
-print ""
-
-for TASK in TASKS {
-\tdo "Navigate to the site and \${TASK}"
-\tprint "Task: \${TASK}"
-\tprint "Result: \${stdout}"
-\tprint ""
+flow classify(item: text) -> Verdict {
+  print "Reviewing {item}"
+  when item {
+    "login": return "approve"
+    "search": return "revise"
+    else: return "reject"
+  }
 }
 
-print "--- Summary ---"
-print "Completed \${len(TASKS)} checks"
-print "All done"`;
+flow main() {
+  for each check in checks {
+    verdict = classify(check)
+    when verdict {
+      "approve": print "{check}: approved"
+      "revise": print "{check}: needs revision"
+      "reject": print "{check}: rejected"
+    }
+  }
+  note = do "Summarize {task}" -> text
+  print "Note: {note}"
+  print "Completed {checks}"
+}`;
   syncEditor();
   clearOutput();
 };

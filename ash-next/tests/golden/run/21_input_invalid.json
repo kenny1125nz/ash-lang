@@ -1,0 +1,11 @@
+{
+  "phase": "run",
+  "expect": "error",
+  "inputs": {
+    "count": "oops"
+  },
+  "exit_nonzero": true,
+  "stdout": [],
+  "failure_kind": "invalid",
+  "stderr_contains": "count"
+}

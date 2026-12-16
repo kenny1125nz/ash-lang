@@ -1,7 +1,7 @@
 {
   "name": "@ash-lang/cli",
-  "version": "0.0.0-dev",
-  "description": "Ash CLI — multi-agent orchestration",
+  "version": "0.3.0",
+  "description": "Ash CLI — a small typed language for composing code, tasks and flows under contracts",
   "bin": {
     "ash": "./ash.js"
   },

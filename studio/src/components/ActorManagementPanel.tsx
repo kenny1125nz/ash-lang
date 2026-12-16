@@ -1,11 +1,12 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import { TreeNode } from "../types";
+import { toDirName } from "../path-utils";
 
 export interface ActorRow {
   name: string;
   path: string;
   setPath: string;
-  treeIndexPath: number[];
+  treePath: string;
   agent: string | null;
   model: string | null;
   assignedContainers: string[];
@@ -16,7 +17,7 @@ export type AssignmentMap = Record<string, string[]>;
 
 interface ActorManagementPanelProps {
   actorsNode: TreeNode;
-  onSelectActor: (path: number[]) => void;
+  onSelectActor: (path: string) => void;
   onBack: () => void;
   assignmentData: AssignmentMap | null;
   onAssignmentChange: (assignments: AssignmentMap) => void;
@@ -59,7 +60,7 @@ export function ActorManagementPanel({
 
   const actors = useMemo(() => {
     const rows: ActorRow[] = [];
-    function walk(node: TreeNode, setPath: string, indexPath: number[]) {
+    function walk(node: TreeNode, setPath: string, treePath: string) {
       if (!node.children) {
         if (!node.name.endsWith(".md")) return;
         const stem = node.name.replace(/^\d+-/, "").replace(/\.md$/, "");
@@ -67,24 +68,24 @@ export function ActorManagementPanel({
           name: stem,
           path: actorPath(setPath, node.name),
           setPath,
-          treeIndexPath: indexPath,
+          treePath,
           agent: node.metadata?.agent ?? null,
           model: node.metadata?.model ?? null,
           assignedContainers: assignmentData?.[actorPath(setPath, node.name)] || [],
         });
         return;
       }
-      for (let i = 0; i < node.children.length; i++) {
-        const child = node.children[i];
+      for (const child of node.children) {
+        const childTreePath = treePath ? `${treePath}/${toDirName(child.name)}` : toDirName(child.name);
         if (!child.children) {
-          walk(child, setPath, [...indexPath, i]);
+          walk(child, setPath, childTreePath);
         } else {
           const childSet = setPath ? `${setPath}/${child.name}` : child.name;
-          walk(child, childSet, [...indexPath, i]);
+          walk(child, childSet, childTreePath);
         }
       }
     }
-    walk(actorsNode, "actors", []);
+    walk(actorsNode, "actors", "");
     rows.sort((a, b) => a.name.localeCompare(b.name));
     return rows;
   }, [actorsNode, assignmentData]);
@@ -131,7 +132,7 @@ export function ActorManagementPanel({
       name: stem,
       path: filePath,
       setPath: rowSetPath,
-      treeIndexPath: [],
+      treePath: "",
       agent: formAgent || null,
       model: formModel || null,
       assignedContainers: [],
@@ -223,7 +224,7 @@ export function ActorManagementPanel({
             <tr
               key={`${actor.path}${actor.temp ? "--temp" : ""}`}
               className={`actor-row${actor.temp ? " actor-row--temp" : ""}`}
-              onClick={() => !actor.temp && onSelectActor(actor.treeIndexPath)}
+              onClick={() => !actor.temp && onSelectActor(actor.treePath)}
             >
               <td className="actor-name-cell">
                 <span className="actor-name">

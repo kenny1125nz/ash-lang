@@ -1,0 +1,7 @@
+{
+  "phase": "run",
+  "expect": "error",
+  "exit_nonzero": true,
+  "stdout": [],
+  "stderr_contains": "boom"
+}

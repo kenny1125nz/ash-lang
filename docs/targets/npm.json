@@ -1,12 +1,12 @@
 {
   "output": "npm-package/README.md",
-  "title": "# @ash-lang/cli\n\nAsh is a task runner for AI agents — a scripting language that composes AI agents into automated workflows. Drop markdown files in a folder, number them, and run. When you need loops, retries, or conditional logic — add an `.ash` script. Start simple. Grow as needed.\n\n",
+  "title": "# @ash-lang/cli\n\nAsh is a small typed language for composing code, tasks and flows under contracts. Declare typed units, give them contracts, and let the runtime check, run and draw the flow.\n\n",
   "units": [
     "install",
     "quick-start",
-    "scripting",
-    "supported-agents",
-    "repl"
+    "language-overview",
+    "control-flow",
+    "supported-agents"
   ],
   "footer": ""
 }

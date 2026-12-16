@@ -14,7 +14,7 @@ import { ASHD_ORIGIN } from "../config";
 
 interface MainContentProps {
   treeRoot: TreeNode | null;
-  selectionPath: number[];
+  selectionPath: string;
   projectId: string;
   contentRefreshKey: number;
 }
@@ -42,56 +42,48 @@ function placeholderFor(name: string): string {
   }
 }
 
-function walkToNode(root: TreeNode, path: number[]): TreeNode | null {
-  let node = root;
-  for (const idx of path) {
-    if (!node.children || idx >= node.children.length) return null;
-    node = node.children[idx];
+function walkPath(root: TreeNode, path: string): TreeNode | null {
+  if (!path) return root;
+  const parts = path.split("/");
+  let node: TreeNode | null = root;
+  for (const part of parts) {
+    if (!node?.children) return null;
+    node = node.children.find((c) => toDirName(c.name) === part) || null;
   }
   return node;
 }
 
-function findActorsContainerPath(root: TreeNode): number[] | null {
-  function walk(node: TreeNode, path: number[]): number[] | null {
-    if (node.name === "Actors" && node.children) return path;
+function findActorsContainerPath(root: TreeNode): string | null {
+  function walk(node: TreeNode, prefix: string): string | null {
+    if (node.name === "Actors" && node.children) return prefix;
     if (!node.children) return null;
-    for (let i = 0; i < node.children.length; i++) {
-      const result = walk(node.children[i], [...path, i]);
+    for (const child of node.children) {
+      const childPrefix = prefix ? `${prefix}/${toDirName(child.name)}` : toDirName(child.name);
+      const result = walk(child, childPrefix);
       if (result) return result;
     }
     return null;
   }
-  return walk(root, []);
+  return walk(root, "");
 }
 
-function isUnderPath(selectionPath: number[], containerPath: number[]): boolean {
-  if (selectionPath.length <= containerPath.length) return false;
-  for (let i = 0; i < containerPath.length; i++) {
-    if (selectionPath[i] !== containerPath[i]) return false;
-  }
-  return true;
+function isUnderPath(selectionPath: string, containerPath: string): boolean {
+  if (!selectionPath || !containerPath) return false;
+  return selectionPath.startsWith(containerPath + "/") || selectionPath === containerPath;
 }
 
-function getFetchPaths(root: TreeNode, selection: number[]): string[] {
-  if (selection.length === 0) return [];
-  let node = root;
-  for (const idx of selection) {
-    if (!node.children) return [];
-    node = node.children[idx];
-  }
-  const dirs: string[] = [];
-  let current = root;
-  for (let i = 0; i < selection.length; i++) {
-    current = current.children![selection[i]];
-    dirs.push(toDirName(current.name));
-  }
+function getFetchPaths(root: TreeNode, selection: string): string[] {
+  if (!selection) return [];
+  const parts = selection.split("/");
+  const node = walkPath(root, selection);
+  if (!node) return [];
   const isFile = !node.children;
   if (isFile) {
-    const fileName = dirs.pop()!;
-    const prefix = dirs.length > 0 ? `.ash/${dirs.join("/")}` : ".ash";
+    const fileName = parts.pop()!;
+    const prefix = parts.length > 0 ? `.ash/${parts.join("/")}` : ".ash";
     return [`${prefix}/${fileName}`];
   }
-  const prefix = `.ash/${dirs.join("/")}`;
+  const prefix = `.ash/${parts.join("/")}`;
   return node.children!
     .filter((child) => !child.children)
     .map((child) => `${prefix}/${child.name}`);
@@ -116,13 +108,20 @@ function getSectionPosition(): { top: number; left: number; width: number } | nu
 }
 
 function getTextSelectionPosition(): { top: number; left: number; width: number } | null {
-  const viewer = document.querySelector(".markdown-viewer");
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  let rect: DOMRect | undefined;
+  try {
+    rect = sel.getRangeAt(0).getBoundingClientRect();
+  } catch {}
+  if (!rect) return null;
+  const viewer = document.querySelector(".main-content--viewer");
   if (!viewer) return null;
   const viewerRect = viewer.getBoundingClientRect();
   return {
-    top: 8,
-    left: 0,
-    width: viewerRect.width,
+    top: rect.bottom - viewerRect.top + 4,
+    left: rect.left - viewerRect.left,
+    width: Math.min(rect.width, viewerRect.width * 0.5),
   };
 }
 
@@ -152,8 +151,8 @@ export function MainContent({
   const workingKeyRef = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const selectedNode = treeRoot && selectionPath.length > 0
-    ? walkToNode(treeRoot, selectionPath)
+  const selectedNode = treeRoot && selectionPath
+    ? walkPath(treeRoot, selectionPath)
     : null;
 
   const actorsContainerPath = useMemo(() => treeRoot ? findActorsContainerPath(treeRoot) : null, [treeRoot]);
@@ -213,13 +212,16 @@ export function MainContent({
   }, [contentState]);
 
   useEffect(() => {
-    if (!treeRoot || selectionPath.length === 0) {
+    if (!treeRoot || !selectionPath) {
       setContentState({ kind: "idle" });
       return;
     }
-    const key = JSON.stringify(selectionPath);
-    if (key === prevKeyRef.current) return;
-    prevKeyRef.current = key;
+    if (selectionPath === prevKeyRef.current) return;
+    prevKeyRef.current = selectionPath;
+    setSelectedSection(null);
+    setSelectedText(null);
+    setShowInstructBox(false);
+    setInstructPos(null);
     if (contentRefreshKey > 0) {
       const viewer = document.querySelector(".markdown-viewer");
       if (viewer) scrollPosRef.current = viewer.scrollTop;
@@ -237,7 +239,6 @@ export function MainContent({
     loadContent(paths);
   }, [treeRoot, selectionPath, loadContent, projectId, contentRefreshKey]);
 
-  // Clear working state when a WS patch arrives (contentRefreshKey increments)
   useEffect(() => {
     if (contentRefreshKey > 0) {
       setWorking(false);
@@ -262,7 +263,7 @@ export function MainContent({
   }, []);
 
   const handleInstructionSubmit = useCallback(
-    (instruction: string) => {
+    async (instruction: string) => {
       setShowInstructBox(false);
 
       const filePath = computeFilePath();
@@ -270,16 +271,23 @@ export function MainContent({
         ? { start: selectedSection.startLine, end: selectedSection.endLine }
         : null;
 
-      const payload: InstructionPayload = { filePath, lineRange, selectedText: selectedText ?? undefined, instruction };
-      console.log("instruction dispatch:", payload);
+      setWorking(true);
 
-      const key = ++workingKeyRef.current;
-      if (selectedSection) {
-        setSectionWorking(true);
-      } else {
-        setWorking(true);
+      try {
+        await fetch(`${ASHD_ORIGIN}/projects/${encodeURIComponent(projectId)}/instruct`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            file_path: filePath,
+            line_range: lineRange,
+            instruction,
+          }),
+        });
+      } catch {
+        // Network error — working overlay will time out
       }
 
+      const key = ++workingKeyRef.current;
       setTimeout(() => {
         if (workingKeyRef.current === key) {
           setWorking(false);
@@ -287,7 +295,7 @@ export function MainContent({
         }
       }, WORKING_TIMEOUT);
     },
-    [selectedSection, selectedText]
+    [selectedSection, selectedText, projectId]
   );
 
   const handleInstructionDismiss = useCallback(() => {
@@ -299,7 +307,7 @@ export function MainContent({
     setSectionWorking(false);
   }, []);
 
-  useLayoutEffect(() => {
+  const updatePosition = useCallback(() => {
     if (selectedSection) {
       setInstructPos(getSectionPosition());
     } else if (selectedText) {
@@ -309,8 +317,21 @@ export function MainContent({
     }
   }, [selectedSection, selectedText]);
 
+  useLayoutEffect(() => {
+    updatePosition();
+  }, [updatePosition]);
+
+  useLayoutEffect(() => {
+    if (!selectedText && !selectedSection) return;
+    const viewer = document.querySelector(".main-content--viewer");
+    if (!viewer) return;
+    const onScroll = () => updatePosition();
+    viewer.addEventListener("scroll", onScroll);
+    return () => viewer.removeEventListener("scroll", onScroll);
+  }, [selectedText, selectedSection, updatePosition]);
+
   function computeFilePath(): string {
-    if (!treeRoot || selectionPath.length === 0) return "";
+    if (!treeRoot || !selectionPath) return "";
     const paths = getFetchPaths(treeRoot, selectionPath);
     return paths.length > 0 ? paths[0] : "";
   }
@@ -318,7 +339,7 @@ export function MainContent({
   if (!selectedNode) {
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
   }
-  if (selectionPath.length === 0) {
+  if (!selectionPath) {
     return <div className="main-content"><p className="placeholder-text">{PLACEHOLDER_ROOT}</p></div>;
   }
   if (selectedNode.children && PLACEHOLDER_CONTAINERS.has(selectedNode.name)) {
@@ -329,17 +350,12 @@ export function MainContent({
             selectedNode={selectedNode}
             projectPath={projectId}
             treeRoot={treeRoot}
-            onSelect={(path) => store.setActiveSelection(projectId, path)}
+            onSelect={(path) => {
+              // path is already a string path from MonitorSurface
+              store.setActiveSelection(projectId, path);
+            }}
             onRunTask={async (path, node) => {
-              // Reconstruct task path from tree root
-              const parts: string[] = [];
-              let current = treeRoot;
-              for (let i = 0; i < path.length; i++) {
-                current = current.children![path[i]];
-                if (i < path.length - 1) parts.push(toDirName(current.name));
-              }
-              parts.push(node.name);
-              const taskPath = `.ash/${parts.join("/")}`;
+              const taskPath = `.ash/${path}`;
               try {
                 const url = `${ASHD_ORIGIN}/projects/${encodeURIComponent(projectId)}/run`;
                 await fetch(url, {
@@ -359,8 +375,8 @@ export function MainContent({
         <div className="main-content main-content--viewer" ref={contentRef}>
           <ActorManagementPanel
             actorsNode={selectedNode}
-            onSelectActor={(indexPath) => {
-              store.setActiveSelection(projectId, indexPath);
+            onSelectActor={(path) => {
+              store.setActiveSelection(projectId, path);
             }}
             onBack={() => {}}
             assignmentData={{}}
@@ -413,22 +429,21 @@ export function MainContent({
         />
       </MarkdownErrorBoundary>
 
-      {showInstructBox && instructPos && (
-        <div
-          className="instruct-box-container"
-          style={{
-            position: "absolute",
-            top: `${instructPos.top}px`,
-            left: `${instructPos.left}px`,
-            width: `${instructPos.width}px`,
-          }}
-        >
-          <InstructionBox
-            onSubmit={handleInstructionSubmit}
-            onDismiss={handleInstructionDismiss}
-          />
-        </div>
-      )}
+      <div
+        className="instruct-box-container"
+        style={{
+          display: showInstructBox && instructPos ? undefined : "none",
+          position: "absolute",
+          top: instructPos ? `${instructPos.top}px` : "0",
+          left: instructPos ? `${instructPos.left}px` : "0",
+          width: instructPos ? `${instructPos.width}px` : "0",
+        }}
+      >
+        <InstructionBox
+          onSubmit={handleInstructionSubmit}
+          onDismiss={handleInstructionDismiss}
+        />
+      </div>
 
       {sectionWorking && (
         <div className="working-overlay-section">

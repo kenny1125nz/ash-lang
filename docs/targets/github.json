@@ -1,25 +1,25 @@
 {
   "output": "README.md",
-  "title": "# Ash\n\n**Deterministic agent orchestration — structured task files, scriptable when you need more.**\n\n",
+  "title": "# Ash\n\n**A small typed language for composing code, tasks and flows under contracts.**\n\n",
   "units": [
     "what-is-ash",
     "install",
     "quick-start",
-    "writing-tasks",
-    "scripting",
-    "directory-mode",
-    "ash-scripts",
-    "variables",
+    "language-overview",
+    "types",
+    "units",
+    "agents",
     "control-flow",
-    "functions",
-    "builtins",
-    "sessions",
-    "parallel",
+    "failures",
+    "expressions",
+    "inputs-and-modules",
     "file-prompts",
-    "repl",
+    "static-checks",
+    "runtime",
     "supported-agents",
     "building-from-source",
-    "license"
+    "license",
+    "vscode-extension"
   ],
   "footer": ""
 }

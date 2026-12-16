@@ -165,7 +165,7 @@ describe("Instruction flow", () => {
       render(
         <MainContent
           treeRoot={tree}
-          selectionPath={[0, 0]}
+          selectionPath="goal/01-vision.md"
           projectId="test-id"
           contentRefreshKey={0}
         />
@@ -201,7 +201,7 @@ describe("Instruction flow", () => {
       render(
         <MainContent
           treeRoot={tree}
-          selectionPath={[0, 0]}
+          selectionPath="goal/01-vision.md"
           projectId="test-id"
           contentRefreshKey={0}
         />

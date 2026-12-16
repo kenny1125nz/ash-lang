@@ -1,0 +1,18 @@
+{
+  "phase": "events",
+  "expect": "ok",
+  "stdout": [
+    "from helper"
+  ],
+  "events": [
+    "run_start",
+    "step_start",
+    "call_start",
+    "step_start",
+    "print",
+    "step_end",
+    "call_end",
+    "step_end",
+    "run_end"
+  ]
+}

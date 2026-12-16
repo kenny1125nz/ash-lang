@@ -1,25 +1,54 @@
 <div class="ref-hero">
   <h1>Ash — Feature Reference</h1>
-<p>Complete feature reference for Ash agent shell scripts.</p>
+<p>Complete reference for the Ash v0 language, contracts, runtime and tooling.</p>
 
 </div>
 <div class="ref-content">
   <h2>What is Ash?</h2>
-<p>Ash is a task runner for AI agents — deterministic, repeatable, no scripting required. Point Ash at a directory of markdown files and it walks the tree in sorted order, sending each file to your configured AI agent. One task per file.</p>
-<pre><code>tasks/
-├── 1-plan/
-│   ├── 01-requirements.md
-│   └── 02-architecture.md
-├── 2-implement/
-│   ├── 01-auth.md
-│   ├── 02-api.md
-│   └── 03-tests.md
-└── 3-review/
-    └── 01-code-review.md
+<p>Ash is a small, typed language for composing units of work under contracts. A unit is one of:</p>
+<ul>
+<li><strong>code</strong> — deterministic work, normally a shell command</li>
+<li><strong>task</strong> — agentic work sent to a coding agent CLI</li>
+<li><strong>flow</strong> — orchestration that sequences, branches, repeats, and handles failures</li>
+</ul>
+<p>An <code>agent</code> is a static declaration of a CLI target that a task runs on. Ash holds the skeleton of the work; the units do the work.</p>
+<h3>Design principles</h3>
+<ul>
+<li><strong>Glue, not a general-purpose language.</strong> Code, task and flow units share one contract shape and are called the same way. Moving a piece of work between code and a task changes one declaration, not its call sites.</li>
+<li><strong>Typed.</strong> Every value has a type. Scripts are checked before they run, and values crossing unit boundaries are validated at run time against their declared type, field rules and <code>eval</code> conditions.</li>
+<li><strong>Orchestration only.</strong> Ash sequences, chooses, repeats, delegates and handles failure. Arithmetic, string functions, mutable variables, unbounded loops and direct I/O belong in code units.</li>
+<li><strong>Analyzable.</strong> Units resolve at load time, control flow is static and every loop is bounded. A script can be checked and drawn as a graph before it runs.</li>
+<li><strong>Natural but lean.</strong> English keywords read as sentences (<code>for each</code>, <code>up to 3 times</code>, <code>when</code>, <code>on failure</code>, <code>otherwise</code>), and short symbols keep declarations compact (<code>-&gt;</code>, <code>:</code>, <code>{ }</code>).</li>
+</ul>
+<h3>A first look</h3>
+<pre><code class="language-ash">input repo: text
 
-→ ash tasks/
+interface Gate {
+  ok: bool
+  reason?: text
+}
+
+agent opencode {
+  cli &quot;opencode&quot;
+  args [&quot;run&quot;]
+}
+
+code preflight(repo: text) -&gt; Gate {
+  run &quot;python checks/preflight.py {repo}&quot;
+}
+
+task plan(repo: text) -&gt; Gate {
+  with opencode
+  instruct &quot;Plan the work for {repo}&quot;
+}
+
+flow main(repo: text) -&gt; Gate {
+  gate = preflight(repo)
+  if not gate.ok: fail &quot;preflight: {gate.reason}&quot;
+  return plan(repo)
+}
 </code></pre>
-<p>When you need more than one-shot prompts — chaining, conditionals, parallelism — write an <code>.ash</code> script. Start simple. Grow as needed.</p>
+<p>Run it with <code>ash main.ash</code>, validate it with <code>ash check main.ash</code>, or inspect its flow graph with <code>ash graph main.ash</code>.</p>
 <h2>Installation</h2>
 <h3>npm</h3>
 <pre><code class="language-bash">npm install -g @ash-lang/cli
@@ -30,249 +59,808 @@
 <p>Place the binary alongside <code>ash.js</code> in the npm package directory if the automatic download fails.</p>
 <h3>Requirements</h3>
 <ul>
-<li>Rust 1.70+ (for building from source)</li>
+<li>Rust stable (for building from source)</li>
 <li>Node.js (for npm install)</li>
 </ul>
+<h3>Verify the install</h3>
+<pre><code class="language-bash">ash check example.ash
+</code></pre>
 <h2>Quick Start</h2>
-<h3>Configure your agent</h3>
-<p>Create <code>ash.yml</code> in your project root:</p>
-<pre><code class="language-yaml">default_agent: opencode
-</code></pre>
-<p>Or set it per-run:</p>
-<pre><code class="language-bash">ash --agent opencode tasks/
-</code></pre>
-<h3>Run your first project</h3>
-<pre><code>my-project/
-├── ash.yml
-└── tasks/
-    ├── 1-init/
-    │   └── 01-setup.md
-    └── 2-feature/
-        └── 01-add-login.md
-</code></pre>
-<pre><code class="language-bash">ash my-project/tasks/
-</code></pre>
-<p>Ash prints each task and its result as the agent completes it. Tasks that return a non-zero exit code are marked as failures.</p>
-<h3>Skip failures, keep going</h3>
-<pre><code class="language-bash">ash --continue-on-error tasks/
-</code></pre>
-<h3>Validate without running</h3>
-<pre><code class="language-bash">ash --check tasks/
-</code></pre>
-<h3>See what would run</h3>
-<pre><code class="language-bash">ash --dry-run tasks/
-</code></pre>
-<h2>Writing Tasks</h2>
-<p>Each <code>.md</code> file is a standalone prompt sent to the agent. Optional YAML frontmatter sets per-task config (agent, model, etc.). The filename sets the order — Ash sorts alphanumerically. Subdirectories group related tasks.</p>
-<p><strong>tasks/1-plan/01-requirements.md:</strong></p>
-<pre><code class="language-markdown">---
-agent: opencode
----
+<p>Create a file named <code>hello.ash</code>:</p>
+<pre><code class="language-ash">input name: text = &quot;world&quot;
 
-Write a requirements document for a login system that supports:
-
-- Email/password authentication
-- OAuth with Google and GitHub
-- Session management with JWT
-- Rate limiting on failed attempts
+flow main() {
+  print &quot;hello {name}&quot;
+}
 </code></pre>
-<p><strong>tasks/2-implement/01-auth.md:</strong></p>
-<pre><code class="language-markdown">---
-agent: claude-code
----
-
-Implement the login API endpoint. Cover:
-
-- POST /auth/login — validates email/password, returns JWT
-- POST /auth/register — creates user, sends verification email
-- POST /auth/refresh — refreshes expired tokens
-
-Use the requirements from tasks/1-plan/01-requirements.md.
+<p>Run it:</p>
+<pre><code class="language-bash">ash hello.ash
 </code></pre>
-<h3>Frontmatter reference</h3>
+<p>Pass inputs from JSON:</p>
+<pre><code class="language-bash">ash run hello.ash --input &#39;{&quot;name&quot;: &quot;Ash&quot;}&#39;
+# or from a file
+ash run hello.ash --input @inputs.json
+</code></pre>
+<p>Validate without running, and inspect the graph:</p>
+<pre><code class="language-bash">ash check hello.ash
+ash graph hello.ash
+ash graph hello.ash dot
+</code></pre>
+<h3>Call an agent</h3>
+<p>Declare an agent CLI and a task, then call it from a flow:</p>
+<pre><code class="language-ash">agent opencode {
+  cli &quot;opencode&quot;
+  args [&quot;run&quot;]
+}
+
+task review(repo: text) -&gt; text {
+  purpose &quot;review the repository&quot;
+  with opencode
+  instruct &quot;Review {repo} and report findings&quot;
+  within 10m
+} retry 2
+
+flow main(repo: text) {
+  print &quot;{review(repo)}&quot;
+}
+</code></pre>
+<p>When <code>with</code> is omitted, the built-in <code>echo</code> agent is used — useful for tests and dry runs.</p>
+<h2>Language Overview</h2>
+<p>An Ash file is a list of top-level declarations followed by optional statements:</p>
+<pre><code class="language-ash">use &quot;units/shared.ash&quot;          # import declarations from another file
+input repos: text[]             # main-flow input
+type Outcome = &quot;ok&quot; | &quot;failed&quot;  # named type
+interface Plan { ... }          # record type
+agent opencode { ... }          # CLI agent definition
+
+code preflight(repo: text) -&gt; bool {
+  run &quot;python checks/preflight.py {repo}&quot;
+}
+
+task plan(repo: text) -&gt; Plan {
+  purpose &quot;draft an implementation plan&quot;
+  with opencode
+  instruct &quot;Plan {repo}&quot;
+}
+
+flow onboard(repo: text) -&gt; Outcome {
+  gate = preflight(repo)
+  if not gate.ok: fail &quot;preflight failed for {repo}&quot;
+  plan(repo)
+  return &quot;ok&quot;
+}
+
+for each repo in repos {        # top-level statements form the main flow
+  onboard(repo)
+}
+</code></pre>
+<h3>File structure</h3>
 <table>
 <thead>
 <tr>
-<th>Key</th>
-<th>Values</th>
-<th>Default</th>
-<th>Description</th>
+<th>Declaration</th>
+<th>Purpose</th>
 </tr>
 </thead>
 <tbody><tr>
-<td><code>agent</code></td>
-<td>agent name</td>
-<td>—</td>
-<td>Override agent for this task</td>
+<td><code>use &quot;path.ash&quot;</code></td>
+<td>Import types, agents and units from another file</td>
 </tr>
 <tr>
-<td><code>model</code></td>
-<td>model name</td>
-<td>—</td>
-<td>Override model for this task</td>
+<td><code>input name: T</code></td>
+<td>Declare a main-flow parameter, with an optional default</td>
 </tr>
 <tr>
-<td><code>on_fail</code></td>
-<td><code>stop</code>, <code>continue</code></td>
-<td><code>stop</code></td>
-<td>Behavior when the task fails</td>
+<td><code>type Name = ...</code></td>
+<td>Type alias, closed set, union, or <code>like @sample.json</code></td>
 </tr>
 <tr>
-<td><code>compact</code></td>
-<td>directive</td>
-<td>—</td>
-<td>Context window strategy for this task</td>
+<td><code>interface Name { ... }</code></td>
+<td>Record type with fields and optional validation regexes</td>
+</tr>
+<tr>
+<td><code>agent name { ... }</code></td>
+<td>CLI agent definition used by tasks</td>
+</tr>
+<tr>
+<td><code>code name(...) -&gt; T { ... }</code></td>
+<td>Deterministic unit driven by <code>run</code></td>
+</tr>
+<tr>
+<td><code>task name(...) -&gt; T { ... }</code></td>
+<td>Agentic unit driven by <code>instruct</code></td>
+</tr>
+<tr>
+<td><code>flow name(...) -&gt; T { ... }</code></td>
+<td>Composition of units and control flow</td>
+</tr>
+<tr>
+<td>Statements at top level</td>
+<td>Shorthand for the file&#39;s main flow</td>
 </tr>
 </tbody></table>
-<h2>Scripting with .ash Files</h2>
-<p>When you need more than one-shot prompts — chaining, conditionals, parallelism — write an <code>.ash</code> script:</p>
-<pre><code class="language-ash">#!opencode
-do &quot;Write a hello world program in Rust&quot;
-print stdout
-</code></pre>
-<pre><code class="language-bash">ash hello.ash
-</code></pre>
-<h3>Agent shebang</h3>
-<p>Declare the agent with a shebang:</p>
-<pre><code class="language-ash">#!opencode:1.0
-
-do &quot;Review src/&quot; with opencode
-</code></pre>
-<h3>Default agent</h3>
-<p>Set the default agent for all subsequent <code>do</code> calls with <code>use</code>:</p>
-<pre><code class="language-ash">use opencode
-do &quot;Review src/&quot;                # uses opencode
-
-use claude-code
-do &quot;Refactor the implementation&quot; # uses claude-code
-</code></pre>
-<p>The agent can still be overridden per-call with <code>do &quot;...&quot; with &lt;agent&gt;</code>.</p>
-<h3>Language overview</h3>
-<pre><code class="language-ash">use opencode                             # set default agent
-
-do &quot;Review src/&quot;                         # call an agent
-
-fn rollback(FILE) {                      # functions
-  exec git restore &quot;${FILE}&quot;
-  do &quot;Summarize what has been done&quot;
-}
-
-for FILE in FILES {                      # loops, conditionals, retry
-  try {
-    do &quot;Fix bugs in ${FILE}&quot;
-  } fail {
-    print &quot;failed on ${FILE}&quot;
-  } upto 3
-}
-</code></pre>
-<h2>Directory Mode</h2>
-<p>Pass a directory to walk its task tree in numeric-prefix order:</p>
-<pre><code class="language-bash">ash ./tasks
-ash ./tasks --dry-run
-ash ./tasks --continue-on-error
-</code></pre>
-<h3>Task tree layout</h3>
-<pre><code>tasks/
-├── 01-intro.md
-├── 02-setup/
-│   ├── 01-db.md
-│   ├── 02-config.ash
-│   └── 03-seed-data.md
-├── 03-build.ash
-└── 04-review.md
-</code></pre>
-<p>Files get a numeric prefix (<code>01-</code>, <code>02-</code>, etc.). Subdirectories group related tasks — the walker recurses into them in order.</p>
-<p>Execution order above: <code>01-intro.md</code> → <code>02-setup/01-db.md</code> → <code>02-setup/02-config.ash</code> → <code>02-setup/03-seed-data.md</code> → <code>03-build.ash</code> → <code>04-review.md</code></p>
-<h3>File types</h3>
+<h3>Lexical notes</h3>
+<ul>
+<li>Comments start with <code>#</code> and run to the end of the line.</li>
+<li>Names may contain <code>-</code> (for example <code>fix-build</code>); there is no arithmetic in the language.</li>
+<li>Strings use <code>&quot;...&quot;</code> with <code>{expression}</code> interpolation. Use <code>{{</code> for a literal <code>{</code> and <code>&quot;&quot;&quot;...&quot;&quot;&quot;</code> for multi-line text.</li>
+<li><code>@path</code> references a file relative to the declaring file (prompts, samples, retry instructions).</li>
+<li>Every construct with a body takes either <code>: statement</code> or <code>{ ... }</code>.</li>
+<li>Statements are newline-separated.</li>
+</ul>
+<h3>What Ash does not include</h3>
+<p>Ash has no arithmetic, string or list functions, mutable variables, <code>while</code>, recursion, dynamic unit names, or direct file/process/network access outside units. Put that logic in a <code>code</code> unit.</p>
+<h3>From the previous syntax</h3>
+<p>Ash v0 replaces the legacy untyped scripting syntax. Notable differences:</p>
+<ul>
+<li><code>do</code> is an inline task expression, not a statement with <code>with</code>/<code>using</code> clauses only; <code>exec</code> is replaced by <code>run</code> in <code>code</code> units and inline <code>run</code>.</li>
+<li><code>use</code> imports a module instead of selecting a default agent.</li>
+<li><code>within</code> is a time bound, not a working-directory block.</li>
+<li><code>try { } fail { } upto N</code> is replaced by <code>retry</code>, <code>fallback</code>, <code>on failure</code> and <code>recover with</code>.</li>
+<li><code>fn</code> and <code>include</code> are replaced by typed units and <code>use</code>.</li>
+</ul>
+<h2>Types</h2>
+<p>Every value has a type. A script is type-checked before it runs, and values that cross a unit boundary are validated at run time against the declared type and field rules.</p>
+<h3>Built-in types</h3>
 <table>
 <thead>
 <tr>
 <th>Type</th>
-<th>Extension</th>
-<th>How it&#39;s handled</th>
+<th>Values</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>Markdown</td>
-<td><code>.md</code></td>
-<td>Content is sent as a prompt to the configured agent. <code>${VAR}</code> interpolation is resolved from the evaluator scope.</td>
+<td><code>text</code></td>
+<td>UTF-8 text</td>
 </tr>
 <tr>
-<td>Ash script</td>
-<td><code>.ash</code></td>
-<td>Parsed and executed as an ash script. Has full access to variables, functions, control flow — including <code>do</code> statements.</td>
+<td><code>number</code></td>
+<td>Numeric value</td>
+</tr>
+<tr>
+<td><code>bool</code></td>
+<td><code>true</code> or <code>false</code></td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>Path to an existing file, checked at the boundary</td>
+</tr>
+<tr>
+<td><code>dir</code></td>
+<td>Path to an existing directory, checked at the boundary</td>
+</tr>
+<tr>
+<td><code>nothing</code></td>
+<td>No value; the result of a unit that returns nothing (may be omitted)</td>
+</tr>
+<tr>
+<td><code>T[]</code></td>
+<td>Ordered list of <code>T</code></td>
+</tr>
+<tr>
+<td><code>{ name: T; other?: T }</code></td>
+<td>Object type literal</td>
+</tr>
+<tr>
+<td><code>&quot;a&quot; | &quot;b&quot; | &quot;c&quot;</code></td>
+<td>Union of string literals (a closed set)</td>
+</tr>
+<tr>
+<td><code>Name</code></td>
+<td>A named type declared with <code>type</code> or <code>interface</code></td>
 </tr>
 </tbody></table>
-<h3>Numeric prefix</h3>
-<p>Files and directories must start with a numeric prefix (<code>01-</code>, <code>02-step-</code>, etc.) to be included. Files without a prefix are silently skipped.</p>
-<p>Same-prefix files at the same level form a parallel group — all tasks with the same prefix run concurrently:</p>
-<pre><code>tasks/
-├── 01-research.md
-├── 02-parse-data.md
-├── 02-analyze-results.md    ← runs in parallel with 02-parse-data.md
-├── 02-summarize.md          ← also part of the parallel group
-└── 03-implement.md          ← waits for all of 02-* to finish
+<h3>Named types and records</h3>
+<pre><code class="language-ash">type Tier = &quot;architectural&quot; | &quot;component&quot; | &quot;leaf&quot;
+
+interface Plan {
+  module: text          # /^[a-z][a-z0-9-]*$/
+  tier: Tier
+  config: file          # /\.json$/
+  notes?: text
+}
 </code></pre>
-<p>By default, ash prompts for confirmation: <em>&quot;N parallel group(s) detected. Run them in parallel? [y/N]&quot;</em>. Pass <code>--yes</code> to skip the prompt and always allow. In non-interactive mode (CI, piped stdin), parallel groups produce an error unless <code>--yes</code> is given.</p>
-<p>A file and a subdirectory with the same prefix form a combined parallel group — the file and the entire subdirectory walk run concurrently on separate threads.</p>
-<h3>Frontmatter (<code>.md</code> files)</h3>
-<p>Markdown tasks can set per-task configuration with YAML frontmatter:</p>
-<pre><code class="language-markdown">---
-agent: claude-code
-model: sonnet
-compact: truncate 32000
-on_fail: continue
----
+<ul>
+<li>Interfaces declare record types. Fields are required unless marked <code>?</code>.</li>
+<li><code>type</code> declares an alias, a closed set (union of quoted string literals), or a union of named types.</li>
+<li>An optional field reads as <code>nothing</code> when absent. It can be interpolated or tested with <code>is empty</code> / <code>is not empty</code>. Using it where a <code>T</code> is required is a static error unless it has been narrowed in a branch.</li>
+<li>Records are structural. Fields not declared in the type are not visible to the flow.</li>
+</ul>
+<h3>Field validation rules</h3>
+<p>A trailing <code># /regex/</code> comment on a field declaration is a validation rule:</p>
+<pre><code class="language-ash">interface Artifact {
+  name: text    # /^[a-z0-9-]+$/
+  path: file    # /\.json$/
+  out: dir      # /^build\//
+}
+</code></pre>
+<ul>
+<li>Allowed only on fields of type <code>text</code>, <code>file</code> or <code>dir</code>; using one on another type is a static error.</li>
+<li>Each regex is compiled at load time; invalid patterns are static errors.</li>
+<li>The regex matches as written. Anchor with <code>^</code> and <code>$</code> to require a whole-value match.</li>
+<li>A present field that does not match is an <code>invalid</code> contract violation naming the field path. Absent optional fields skip their rule.</li>
+</ul>
+<h3>Producing types from samples</h3>
+<pre><code class="language-ash">type Finding = like @samples/finding.json
+</code></pre>
+<p><code>like @sample.json</code> infers a type from a JSON example: objects become records with all fields required, arrays become <code>T[]</code>, strings become <code>text</code>, numbers become <code>number</code>, booleans become <code>bool</code>. <code>null</code>, empty arrays and mixed arrays cannot be inferred and must be written explicitly. Inferred types carry no validation rules until you write them out.</p>
+<h3>Closed sets</h3>
+<p>A union of quoted string literals is a closed set:</p>
+<pre><code class="language-ash">type Verdict = &quot;approve&quot; | &quot;revise&quot; | &quot;reject&quot;
 
-# Task Title
+flow main(v: Verdict) {
+  when v {
+    &quot;approve&quot;: print &quot;approved&quot;
+    &quot;revise&quot;: print &quot;rework&quot;
+    &quot;reject&quot;: print &quot;rejected&quot;
+  }
+}
+</code></pre>
+<p>A value of a closed-set type is valid only if it is one of its members. <code>when</code> must cover every member, or have an <code>else</code>; the checker enforces this.</p>
+<h2>Units and Contracts</h2>
+<p>A unit declaration is its contract: name, typed parameters, result type and clauses. There are three unit kinds: <code>code</code>, <code>task</code> and <code>flow</code>.</p>
+<h3>Common contract clauses</h3>
+<table>
+<thead>
+<tr>
+<th>Clause</th>
+<th>Meaning</th>
+<th>Units</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>purpose &quot;&lt;text&gt;&quot;</code></td>
+<td>What the unit promises, in a person&#39;s words. Shown in events and reviews; for tasks it is part of the instruction.</td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>eval [ (name) ] { &lt;condition&gt; }</code></td>
+<td>Additional acceptance checks beyond the type. <code>result</code> is bound by default; <code>eval(x) { ... }</code> binds it as <code>x</code>. Inputs are also in scope.</td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>within &lt;duration&gt;</code></td>
+<td>Time bound per attempt, using <code>s</code>, <code>m</code> or <code>h</code> (for example <code>30s</code>, <code>15m</code>, <code>2h</code>).</td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>retry &lt;n&gt; [with @file]</code></td>
+<td>Retry on failure, violation or timeout up to <code>n</code> more times. <code>with @file</code> is task-only.</td>
+<td>code, task</td>
+</tr>
+<tr>
+<td><code>fallback &lt;name&gt;</code></td>
+<td>After the last unsuccessful attempt, call one named unit with the same arguments. Its result must satisfy the original contract.</td>
+<td>code, task</td>
+</tr>
+</tbody></table>
+<p><code>eval</code> and <code>retry</code> are written after the closing brace of a code or task unit. A flow takes <code>eval</code> after its closing brace and may take a trailing <code>on failure</code> handler; flows cannot declare <code>retry</code>.</p>
+<p><code>eval</code> accepts only built-in logic (comparisons, <code>is</code>, <code>in</code>, field access, boolean operators). It may not call a unit, <code>do</code> or <code>run</code>. A failed condition is an <code>invalid</code> contract violation. On a task retry, all failed <code>eval</code> conditions are combined into feedback passed to the next attempt.</p>
+<h3>Code units</h3>
+<pre><code class="language-ash">code build(repo: text) -&gt; Build {
+  run &quot;python build/build.py {repo}&quot;
+  within 20m
+}
+</code></pre>
+<ul>
+<li><code>run &quot;&lt;command&gt;&quot;</code> is required. Each <code>{...}</code> interpolation is passed as one shell-quoted argument; records and lists are passed as JSON.</li>
+<li>A non-zero exit is a <code>failed</code> failure with the tail of stderr as the reason.</li>
+<li>The result comes from stdout, or from <code>output file &quot;&lt;path&gt;&quot;</code>. The format follows the result type:<ul>
+<li><code>nothing</code> ignores stdout;</li>
+<li><code>text</code> takes stdout as text;</li>
+<li><code>file</code> and <code>dir</code> take stdout as a path (checked for existence);</li>
+<li>any other type is parsed from stdout as JSON and validated.</li>
+</ul>
+</li>
+<li><code>output file &quot;&lt;path&gt;&quot;</code> names an artifact path and returns that <code>file</code> value. <code>output stdout</code> is the default.</li>
+</ul>
+<h3>Task units</h3>
+<pre><code class="language-ash">agent opencode {
+  cli &quot;opencode&quot;
+  args [&quot;run&quot;]
+  model &quot;gpt-5&quot;
+  think &quot;high&quot;
+}
 
-The prompt content for the agent goes here...
+task plan-onboarding(repo: text, facts: file) -&gt; Plan {
+  purpose &quot;map the repo onto tiers and draft its config&quot;
+  with opencode
+  model &quot;gpt-5-mini&quot;
+  think &quot;medium&quot;
+  instruct @prompts/plan.md
+  within 15m
+} retry 2 with @prompts/retry.md
+</code></pre>
+<ul>
+<li><code>instruct &quot;&lt;text&gt;&quot;</code> or <code>instruct @file</code> is required. The file is a template over the unit&#39;s inputs.</li>
+<li><code>with &lt;agent&gt;</code> selects an agent declaration; <code>model</code> and <code>think</code> override the agent&#39;s defaults for this task.</li>
+<li>When <code>with</code> is omitted, the built-in <code>echo</code> agent is used. It echoes the rendered prompt back (or parses JSON when the result is a typed value), which is ideal for tests and dry runs.</li>
+<li>Task calls have an implicit outcome: the agent either delivers a result or declares a failure.</li>
+<li>On retry, the previous failure/<code>eval</code> feedback is passed back directly and, when present, the task&#39;s <code>retry ... with @file</code> instructions are also included.</li>
+</ul>
+<h3>Flow units</h3>
+<pre><code class="language-ash">flow onboard(repo: text) -&gt; Outcome {
+  gate = preflight(repo)
+  if not gate.ok: fail &quot;preflight: {gate.reason}&quot;
+  return open-pr(repo, &quot;Onboard {repo}&quot;)
+} on failure f {
+  print &quot;{repo}: {f.step} failed: {f.reason}&quot;
+}
+</code></pre>
+<ul>
+<li>A flow has the same contract shape as code and task units, so it can be called wherever a unit can.</li>
+<li>A flow whose result type is not <code>nothing</code> must return a matching value on every successful path. A failure can always propagate instead.</li>
+<li>Flows may not call themselves directly or indirectly, keeping the flow graph finite.</li>
+<li>Top-level statements in a file form the file&#39;s main flow; <code>input</code> declarations are its parameters.</li>
+<li>A flow can end with a handler for failures that escape its body.</li>
+</ul>
+<h3>Inline steps</h3>
+<p>For one-off steps that do not need a declaration:</p>
+<pre><code class="language-ash">do @prompts/review.md
+do &quot;Update package.json for {app}. Edit files only.&quot; with opencode
+verdict = do &quot;Does {repo} still use class components?&quot; with echo -&gt; bool
+sha = run &quot;git rev-parse HEAD&quot; -&gt; text
+</code></pre>
+<ul>
+<li><code>do</code> is an inline task unit and <code>run</code> is an inline code unit.</li>
+<li>Both accept <code>-&gt; T</code>; without it the result is <code>nothing</code>.</li>
+<li><code>do</code> also accepts <code>with &lt;agent&gt;</code>, <code>model &quot;&lt;name&gt;&quot;</code> and <code>think &quot;&lt;effort&gt;&quot;</code>. It defaults to the <code>echo</code> agent when <code>with</code> is omitted.</li>
+<li>Inline steps have no retry or fallback, but their call sites can use <code>on failure</code>.</li>
+</ul>
+<h2>Agents</h2>
+<p>An <code>agent</code> declaration is a static, reusable definition that wraps one CLI-based coding agent target. Agents are not units: they cannot be called, have no contract clauses and do not appear as nodes in the flow graph.</p>
+<pre><code class="language-ash">agent opencode {
+  cli &quot;opencode&quot;
+  args [&quot;run&quot;]
+  model &quot;gpt-5&quot;
+  think &quot;high&quot;
+}
+</code></pre>
+<h3>Agent clauses</h3>
+<table>
+<thead>
+<tr>
+<th>Clause</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>cli &quot;&lt;path or command&gt;&quot;</code></td>
+<td>yes</td>
+<td>The agent CLI executable</td>
+</tr>
+<tr>
+<td><code>args [&quot;arg&quot;, ...]</code></td>
+<td>no</td>
+<td>Fixed arguments passed before the prompt</td>
+</tr>
+<tr>
+<td><code>model &quot;&lt;name&gt;&quot;</code></td>
+<td>no</td>
+<td>Default model passed to the CLI adapter</td>
+</tr>
+<tr>
+<td><code>think &quot;&lt;effort&gt;&quot;</code></td>
+<td>no</td>
+<td>Default reasoning effort (free-form string; each CLI defines its own levels)</td>
+</tr>
+</tbody></table>
+<ul>
+<li>Every named agent is resolved at load time. An unknown <code>with &lt;agent&gt;</code> is a static error.</li>
+<li>An agent definition without <code>cli</code> is a static error.</li>
+<li>Agents cannot be called as units (<code>opencode()</code> is an error).</li>
+</ul>
+<h3>Selecting an agent in a task</h3>
+<pre><code class="language-ash">task review(repo: text) -&gt; Review {
+  purpose &quot;review the onboarding change&quot;
+  with opencode
+  model &quot;gpt-5-mini&quot;    # optional override
+  think &quot;medium&quot;        # optional override
+  instruct @prompts/review.md
+}
+</code></pre>
+<p><code>with</code> selects the agent declaration. <code>model</code> and <code>think</code> on the task override the selected agent&#39;s defaults for that task only.</p>
+<h3>Selecting an agent in an inline step</h3>
+<pre><code class="language-ash">draft = do &quot;Summarize {repo}&quot; with opencode model &quot;gpt-5-mini&quot; think &quot;low&quot; -&gt; text
+</code></pre>
+<h3>Default agent</h3>
+<p>When <code>with</code> is omitted on a task or inline <code>do</code>, the built-in <code>echo</code> agent is used. It returns the rendered prompt unchanged (or parses JSON when a typed result is requested), which makes tests and dry runs deterministic.</p>
+<h3>Seeing the agent list</h3>
+<p>The <a href="supported-agents.md">Supported Agents</a> page lists common CLI agent declarations.</p>
+<h2>Control Flow</h2>
+<p>Statements run in order. Every construct with a body takes either <code>: statement</code> (one statement) or <code>{ ... }</code> (a block).</p>
+<h3>Bindings and sequence</h3>
+<pre><code class="language-ash">name = &quot;world&quot;
+count = 42
+gate = preflight(repo)
+print &quot;hello {name}&quot;
+</code></pre>
+<ul>
+<li><code>name = &lt;expression&gt;</code> binds a value.</li>
+<li>A name is bound once per scope; a loop body gets a fresh scope on each pass.</li>
+<li>Reassigning a name in the same scope is a static error.</li>
+</ul>
+<h3>Choice</h3>
+<pre><code class="language-ash">if not gate.ok: fail &quot;preflight: {gate.reason}&quot;
+
+if findings is empty: print &quot;nothing to fix&quot;
+else if &quot;critical&quot; in levels: escalate(repo, findings)
+else {
+  for each finding in findings: fix-finding(repo, finding)
+}
+</code></pre>
+<p>Conditions are a <code>bool</code> value or a comparison: <code>is</code>, <code>is not</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code> (numbers), <code>is empty</code>, <code>is not empty</code> (text, lists, <code>nothing</code>), <code>in</code> (list membership), combined with <code>and</code>, <code>or</code>, <code>not</code> and parentheses.</p>
+<h3>Branching on a closed set</h3>
+<pre><code class="language-ash">when review.verdict {
+  &quot;approve&quot;: open-pr(repo, &quot;Onboard {repo}&quot;)
+  &quot;revise&quot;:  rework(repo, review.notes)
+  &quot;reject&quot;:  fail &quot;rejected: {review.notes}&quot;
+}
+</code></pre>
+<ul>
+<li><code>when</code> branches on a value; arm labels are quoted strings.</li>
+<li>A <code>when</code> on a closed set must cover every member, or end with <code>else</code>. This is checked before the run.</li>
+<li>Use <code>when f.kind</code> inside a failure handler to branch on <code>failed</code>, <code>invalid</code> or <code>timeout</code>.</li>
+</ul>
+<h3>Repetition</h3>
+<pre><code class="language-ash">for each finding in findings: fix-finding(repo, finding)
+
+outcomes = for each repo in repos: onboard(repo)
+
+up to 3 times {
+  b = build(repo)
+  if b.passed: done
+  fix-build(repo, b.log)
+} otherwise: fail &quot;build still failing after 3 fixes&quot;
+</code></pre>
+<ul>
+<li><code>for each x in &lt;list&gt;</code> runs its body once per element. When the body is a single expression or call, the loop can be bound, and its value is the list of results.</li>
+<li><code>up to n times</code> repeats its body at most <code>n</code> times.</li>
+<li><code>done</code> leaves the innermost loop.</li>
+<li><code>otherwise</code> runs only if <code>up to</code> ran out without <code>done</code>.</li>
+<li><code>next</code> skips the remainder of the current iteration. In <code>up to</code>, that iteration counts toward the bound. A collecting <code>for each</code> cannot use <code>next</code> to skip a result slot; the checker rejects it.</li>
+</ul>
+<p>There is no unbounded loop (<code>while</code> does not exist).</p>
+<h3>Ending a flow</h3>
+<ul>
+<li><code>return &lt;expression&gt;</code> ends the flow with its result, which must match the flow&#39;s declared result type. A flow that returns <code>nothing</code> can use a bare <code>return</code> or simply finish its body.</li>
+<li><code>fail &quot;&lt;reason&gt;&quot;</code> ends the flow with a failure of kind <code>failed</code>.</li>
+</ul>
+<h3>Jumping out of failure handlers</h3>
+<p>Inside a call-site or loop failure handler, <code>next</code> and <code>done</code> target the enclosing loop, and <code>return</code> exits the enclosing flow:</p>
+<pre><code class="language-ash">for each repo in repos {
+  onboard(repo) on failure f {
+    print &quot;{repo} skipped ({f.kind}): {f.reason}&quot;
+    next
+  }
+}
+</code></pre>
+<h2>Failures</h2>
+<p>Every code, task and flow call either delivers its declared result or raises a failure. Failures are implicit: there are no exception declarations and no <code>error</code> field to add to result types.</p>
+<pre><code class="language-ash">interface Failure {
+  kind: &quot;failed&quot; | &quot;invalid&quot; | &quot;timeout&quot;
+  unit: text
+  step: text
+  reason: text
+}
 </code></pre>
 <table>
 <thead>
 <tr>
-<th>Key</th>
-<th>Values</th>
-<th>Default</th>
-<th>Description</th>
+<th>Kind</th>
+<th>Raised when</th>
 </tr>
 </thead>
 <tbody><tr>
-<td><code>agent</code></td>
-<td>agent name</td>
-<td>—</td>
-<td>Override agent for this task</td>
+<td><code>failed</code></td>
+<td>A code unit exits non-zero; a task reports it could not do the work; a <code>fail</code> statement runs</td>
 </tr>
 <tr>
-<td><code>model</code></td>
-<td>model name</td>
-<td>—</td>
-<td>Override model for this task</td>
+<td><code>invalid</code></td>
+<td>A result does not match its type, a field validation rule or an <code>eval</code> block, including a signal outside its declared set</td>
 </tr>
 <tr>
-<td><code>compact</code></td>
-<td>directive</td>
-<td>—</td>
-<td>Context window strategy for this task</td>
-</tr>
-<tr>
-<td><code>on_fail</code></td>
-<td><code>stop</code>, <code>continue</code></td>
-<td><code>stop</code></td>
-<td>Behavior when the task fails</td>
+<td><code>timeout</code></td>
+<td>A <code>within</code> bound is exceeded</td>
 </tr>
 </tbody></table>
-<h3>Shebang (<code>.ash</code> files)</h3>
-<p>Ash scripts set their agent via shebang, same as standalone scripts:</p>
-<pre><code class="language-ash">#!opencode:1.0:sonnet
+<h3>At the definition: keep the original promise</h3>
+<p>A code or task unit attempts its work, uses any declared <code>retry</code> attempts, then invokes its named <code>fallback</code> once if still unsuccessful. The fallback must accept the original arguments and return the original result type; the checker verifies this.</p>
+<pre><code class="language-ash">code primary() -&gt; text {
+  run &quot;exit 1&quot;
+  fallback backup
+} retry 1
 
-do &quot;Fix the migration script&quot;
-if $? != 0 {
-  do &quot;Rollback changes&quot; with rollback-agent
+code backup() -&gt; text {
+  run &quot;printf backup&quot;
 }
 </code></pre>
-<p>The shebang&#39;s engine and model become the defaults for <code>do</code> statements inside the script. Individual <code>do</code> calls can override with <code>with</code>/<code>using</code> clauses.</p>
-<h3>CLI flags</h3>
+<p>If the fallback also fails, that failure reaches the caller. Earlier attempts remain visible in events. A conforming result never triggers the fallback.</p>
+<h3>At the call site: choose a different route</h3>
+<p>A call may have one <code>on failure [name]</code> clause. It runs only if the callee cannot deliver a result after its own recovery policy.</p>
+<pre><code class="language-ash">review = review-change(repo, plan) on failure f {
+  return queue-manual-review(repo, f.reason)
+}
+
+x = might-fail() on failure: recover with &quot;safe&quot;
+</code></pre>
+<ul>
+<li><code>recover with &lt;value&gt;</code> rejoins the failed call and substitutes a value that must match the call&#39;s result type and <code>eval</code> checks.</li>
+<li><code>return</code> exits the enclosing flow with its result; it does not bind the failed call.</li>
+<li><code>next</code> and <code>done</code> in a loop handler continue or leave the enclosing loop.</li>
+<li>A new failure inside a handler goes outward, not back into that handler.</li>
+</ul>
+<h3>At the flow boundary: handle what escapes</h3>
+<p>An unresolved failure stops the sequence. A flow&#39;s optional trailing <code>on failure</code> handler can return a result satisfying the flow&#39;s contract. Simply reaching the end of a handler, even after logging, propagates the original failure.</p>
+<pre><code class="language-ash">flow route-review(repo: text, plan: Plan) -&gt; Outcome {
+  review = review-change(repo, plan) on failure f {
+    return queue-manual-review(repo, f.reason)
+  }
+  return record-verdict(repo, review)
+} on failure f {
+  print &quot;{repo}: {f.step} failed: {f.reason}&quot;
+}
+</code></pre>
+<p>Use <code>when f.kind</code> inside a handler to respond differently to the same failure:</p>
+<pre><code class="language-ash">x = fail-it() on failure f {
+  when f.kind {
+    &quot;failed&quot;: print &quot;was failed&quot;
+    &quot;invalid&quot;: print &quot;was invalid&quot;
+    &quot;timeout&quot;: print &quot;was timeout&quot;
+  }
+  recover with &quot;recovered&quot;
+}
+</code></pre>
+<h3>Failure records are inspect-only</h3>
+<p>The failure name can be read, logged or used to choose a route, but the failure itself cannot be copied, passed as an argument or returned. At the top level, an unhandled failure ends the run with a non-zero exit code.</p>
+<h2>Expressions and Text</h2>
+<h3>Literals</h3>
+<pre><code class="language-ash">&quot;text&quot;
+&quot;&quot;&quot;multi-line
+text&quot;&quot;&quot;
+42
+true
+false
+[a, b]
+{ field: value }
+</code></pre>
+<h3>Interpolation and escaping</h3>
+<p>Strings interpolate expressions with <code>{...}</code>:</p>
+<pre><code class="language-ash">print &quot;hello {name}&quot;
+print &quot;plan: {plan.module} ({plan.tier})&quot;
+</code></pre>
+<ul>
+<li><code>{{</code> produces a literal <code>{</code>.</li>
+<li>In <code>run</code> commands each <code>{...}</code> interpolation is passed as one shell-quoted argument.</li>
+<li>Records and lists render as JSON; <code>file</code> and <code>dir</code> render as paths; closed-set members render as their word; <code>nothing</code> renders as empty text.</li>
+<li><code>@path</code> refers to a file relative to the declaring file and is used for instructions, retry feedback and samples.</li>
+</ul>
+<h3>Names, fields and calls</h3>
+<ul>
+<li>Access values with <code>name</code> and <code>name.field</code>.</li>
+<li>Call units with positional or named arguments: <code>unit(a, b)</code> or <code>unit(repo: r, plan: p)</code>.</li>
+<li>Names may contain <code>-</code>, for example <code>fix-build</code> and <code>collect-facts</code>.</li>
+</ul>
+<h3>Inline steps</h3>
+<pre><code class="language-ash">style = do &quot;Does {repo} still use class components?&quot; with echo -&gt; bool
+sha = run &quot;git rev-parse HEAD&quot; -&gt; text
+</code></pre>
+<p><code>do</code> is an inline task and <code>run</code> is an inline code step. Both accept <code>-&gt; T</code>; without it the result is <code>nothing</code>. <code>do</code> also accepts <code>with &lt;agent&gt;</code>, <code>model &quot;&lt;name&gt;&quot;</code> and <code>think &quot;&lt;effort&gt;&quot;</code>.</p>
+<h3>Conditions</h3>
+<p>Conditions appear in <code>if</code>, <code>when</code> and <code>eval</code>:</p>
+<ul>
+<li>A <code>bool</code> value: <code>if gate.ok: ...</code></li>
+<li>Comparisons: <code>a is b</code>, <code>a is not b</code>, <code>a &lt; b</code>, <code>a &lt;= b</code>, <code>a &gt; b</code>, <code>a &gt;= b</code> (numbers), <code>x in list</code></li>
+<li>Emptiness: <code>x is empty</code>, <code>x is not empty</code> (text, lists, <code>nothing</code>, including optional fields)</li>
+<li>Boolean combination: <code>not</code>, <code>and</code>, <code>or</code>, parentheses</li>
+</ul>
+<p>Using <code>is not empty</code> narrows an optional field in the guarded branch so it can be used where the non-optional type is required:</p>
+<pre><code class="language-ash">if gate.reason is not empty: print &quot;reason: {gate.reason}&quot;
+</code></pre>
+<h3>No computation</h3>
+<p>The language has no arithmetic operators, string/list functions, or mutable variables. Put computation in a <code>code</code> unit and return a typed value.</p>
+<pre><code class="language-ash">code concat(a: text, b: text) -&gt; text {
+  run &quot;printf &#39;%s&#39; {a}{b}&quot;
+}
+</code></pre>
+<h2>Inputs and Modules</h2>
+<h3>Inputs</h3>
+<p><code>input</code> declares a parameter of the main flow, with an optional default:</p>
+<pre><code class="language-ash">input repos: text[]
+input app: text = &quot;bispricingapp&quot;
+</code></pre>
+<p>Values come from the command line as JSON or from a JSON file and are validated against their declared types before the run starts:</p>
+<pre><code class="language-bash">ash run script.ash --input &#39;{&quot;repos&quot;: [&quot;api&quot;, &quot;web&quot;]}&#39;
+ash run script.ash --input @inputs.json
+</code></pre>
+<p>When an input is omitted, its default is used. Unknown or missing values are reported as an <code>invalid</code> failure before execution begins.</p>
+<h3>Modules</h3>
+<p><code>use</code> imports the declarations of another file (types, agents, units and flows):</p>
+<pre><code class="language-ash">use &quot;units/bitbucket.ash&quot;
+use &quot;npm-install.ash&quot;
+
+flow main() {
+  npm-install(&quot;my-app&quot;)
+}
+</code></pre>
+<ul>
+<li>Paths are relative to the declaring file.</li>
+<li>The imported file&#39;s main flow is callable as a flow named after the file stem (<code>npm-install.ash</code> becomes <code>npm-install</code>), with its <code>input</code> declarations as parameters.</li>
+<li>Name clashes between imported and local declarations are static errors.</li>
+<li>Duplicate declarations in the same file are also errors.</li>
+</ul>
+<p>Example <code>greet.ash</code>:</p>
+<pre><code class="language-ash">flow main(who: text) {
+  print &quot;hello {who}&quot;
+}
+</code></pre>
+<p>Another file can import and call it:</p>
+<pre><code class="language-ash">use &quot;greet.ash&quot;
+
+flow main() {
+  greet(&quot;Ash&quot;)
+}
+</code></pre>
+<h2>File Prompts and Templates</h2>
+<p><code>@path</code> in a task&#39;s <code>instruct</code>, an inline <code>do</code>, or a <code>retry ... with @file</code> clause refers to a file relative to the declaring file:</p>
+<pre><code class="language-ash">task plan-onboarding(repo: text, facts: file) -&gt; Plan {
+  with opencode
+  instruct @prompts/plan.md
+} retry 2 with @prompts/retry.md
+</code></pre>
+<pre><code class="language-ash">do @prompts/review.md
+</code></pre>
+<h3>Task instruction files</h3>
+<p><code>instruct @file</code> reads the file as the task&#39;s instruction. Task instructions are templates over the unit&#39;s inputs, but interpolation is applied to <code>instruct &quot;&lt;text&gt;&quot;</code> templates; a file prompt is read as-is.</p>
+<h3>Retry feedback files</h3>
+<p><code>retry n with @file</code> adds extra retry instructions after a failed attempt. The file may contain <code>{feedback}</code>, which is replaced with the combined <code>eval</code> and failure feedback from the previous attempt:</p>
+<pre><code class="language-ash"># prompts/retry.md
+The previous attempt was rejected. Fix these issues:
+{feedback}
+</code></pre>
+<p>If the file has no <code>{feedback}</code> placeholder, its contents are appended before the feedback text. <code>with @file</code> is only valid on task retries, not code retries.</p>
+<h3>Sample types</h3>
+<p><code>@path</code> is also used for <code>type Name = like @samples/sample.json</code>:</p>
+<pre><code class="language-ash">type Finding = like @samples/finding.json
+</code></pre>
+<h3>Templates</h3>
+<p>Text templates interpolate values with <code>{expression}</code> and escape a literal brace with <code>{{</code>:</p>
+<pre><code class="language-ash">task explain(module: text) -&gt; text {
+  instruct &quot;Explain module {module} and return a concise summary.&quot;
+}
+</code></pre>
+<p>In <code>run</code> commands, each interpolation is shell-quoted as one argument, so paths, records and lists are safe to pass through.</p>
+<h2>Static Checks</h2>
+<p>Run <code>ash check &lt;file&gt;</code> to validate a script before execution. Add <code>--json</code> for machine-readable diagnostics:</p>
+<pre><code class="language-bash">ash check script.ash
+ash check script.ash --json
+</code></pre>
+<p>Each diagnostic includes a code, message, line and column. Ash checks:</p>
+<ul>
+<li><strong>Syntax</strong> and statement layout.</li>
+<li><strong>Names</strong>: bindings, units, agents, types and set members resolve; no use before binding; no rebinding in a scope.</li>
+<li><strong>Types</strong>: arguments, results, field access, comparisons, interpolation and <code>return</code>; optional fields used as <code>T</code> only after a not-empty test.</li>
+<li><strong>Field validation</strong>: regex rules are only on <code>text</code>, <code>file</code> or <code>dir</code> fields and must compile.</li>
+<li><strong>Exhaustiveness</strong>: every <code>when</code> covers its closed set or has an <code>else</code>.</li>
+<li><strong>Determinism</strong>: <code>eval</code> blocks contain only built-in logic; no <code>do</code>, <code>run</code> or unit calls.</li>
+<li><strong>Returns</strong>: non-<code>nothing</code> flows return on every successful path.</li>
+<li><strong>Loops</strong>: <code>next</code> cannot skip a collecting loop result slot; <code>done</code>/<code>next</code> target an enclosing loop.</li>
+<li><strong>Handlers</strong>: a failed binding is not in scope in its handler; <code>recover with</code> matches the protected call&#39;s result type.</li>
+<li><strong>Fallbacks</strong>: compatible parameters and result type; no fallback cycles.</li>
+<li><strong>Agents and declarations</strong>: agents have <code>cli</code>; every <code>with</code> resolves; tasks have <code>instruct</code>; code units have <code>run</code>; no duplicate declarations or module clashes.</li>
+</ul>
+<h3>Diagnostic codes</h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>E_PARSE</code></td>
+<td>Syntax error</td>
+</tr>
+<tr>
+<td><code>E_UNKNOWN_TYPE</code></td>
+<td>Named type does not resolve</td>
+</tr>
+<tr>
+<td><code>E_UNKNOWN_NAME</code></td>
+<td>Unit, flow or name does not resolve</td>
+</tr>
+<tr>
+<td><code>E_UNKNOWN_FIELD</code></td>
+<td>Field not present on the record type</td>
+</tr>
+<tr>
+<td><code>E_UNKNOWN_AGENT</code></td>
+<td><code>with &lt;agent&gt;</code> does not resolve to an agent</td>
+</tr>
+<tr>
+<td><code>E_DUPLICATE_BINDING</code></td>
+<td>Name bound twice in one scope</td>
+</tr>
+<tr>
+<td><code>E_DUPLICATE_DECLARATION</code></td>
+<td>Duplicate top-level type, unit or agent declaration (including imported clashes)</td>
+</tr>
+<tr>
+<td><code>E_REGEX_FIELD_TYPE</code></td>
+<td><code># /regex/</code> used on a field that is not <code>text</code>, <code>file</code> or <code>dir</code></td>
+</tr>
+<tr>
+<td><code>E_REGEX_INVALID</code></td>
+<td>Field validation regex does not compile</td>
+</tr>
+<tr>
+<td><code>E_WHEN_NOT_EXHAUSTIVE</code></td>
+<td><code>when</code> misses a closed-set member and has no <code>else</code></td>
+</tr>
+<tr>
+<td><code>E_MISSING_RETURN</code></td>
+<td>Non-<code>nothing</code> flow can finish without returning</td>
+</tr>
+<tr>
+<td><code>E_EVAL_NOT_DETERMINISTIC</code></td>
+<td><code>eval</code> contains <code>do</code>, <code>run</code> or a unit call</td>
+</tr>
+<tr>
+<td><code>E_AGENT_MISSING_CLI</code></td>
+<td>Agent definition has no <code>cli</code> clause</td>
+</tr>
+<tr>
+<td><code>E_AGENT_NOT_CALLABLE</code></td>
+<td>Agent name used as a unit call</td>
+</tr>
+<tr>
+<td><code>E_FALLBACK_CYCLE</code></td>
+<td>Fallback edges form a cycle</td>
+</tr>
+<tr>
+<td><code>E_FALLBACK_INCOMPATIBLE</code></td>
+<td>Fallback does not accept inputs or return the original type</td>
+</tr>
+<tr>
+<td><code>E_OPTIONAL_NOT_CHECKED</code></td>
+<td>Optional field used as <code>T</code> without a not-empty test</td>
+</tr>
+<tr>
+<td><code>E_FAILED_BINDING_SCOPE</code></td>
+<td>Failed binding read inside its own failure handler</td>
+</tr>
+<tr>
+<td><code>E_NEXT_IN_COLLECT</code></td>
+<td><code>next</code> in a collecting <code>for each</code> loop</td>
+</tr>
+<tr>
+<td><code>E_TASK_MISSING_INSTRUCT</code></td>
+<td>Task declaration has no <code>instruct</code> clause</td>
+</tr>
+<tr>
+<td><code>E_LIKE_ERROR</code></td>
+<td>Sample file for <code>like @file</code> could not be read or inferred</td>
+</tr>
+<tr>
+<td><code>E_IO</code></td>
+<td>File could not be read, including a missing <code>use</code> path</td>
+</tr>
+</tbody></table>
+<h2>CLI, Events and Runtime</h2>
+<h3>Commands</h3>
+<pre><code class="language-bash">ash script.ash                       # run (default command)
+ash run script.ash                   # run explicitly
+ash check script.ash                 # static checks
+ash parse script.ash                 # parse and report the first syntax error
+ash graph script.ash                 # flow graph as JSON
+ash graph script.ash dot             # flow graph as Graphviz DOT
+</code></pre>
+<h3>Running with inputs</h3>
+<pre><code class="language-bash">ash run script.ash --input &#39;{&quot;repo&quot;: &quot;api&quot;}&#39; --input @more.json
+</code></pre>
+<p><code>--input</code> accepts inline JSON (an object), an <code>@file</code> path, or a file path containing JSON. Inputs are validated against their declared types before execution.</p>
+<h3>Run options</h3>
 <table>
 <thead>
 <tr>
@@ -281,510 +869,191 @@ if $? != 0 {
 </tr>
 </thead>
 <tbody><tr>
-<td><code>--dry-run</code></td>
-<td>Print the task list without executing</td>
+<td><code>--input &lt;json|@file|file&gt;</code></td>
+<td>Provide main-flow inputs</td>
 </tr>
 <tr>
-<td><code>--continue-on-error</code> / <code>-k</code></td>
-<td>Keep running after a task fails</td>
+<td><code>--events &lt;path&gt;</code></td>
+<td>Write the run&#39;s event stream as JSONL</td>
 </tr>
 <tr>
-<td><code>--check</code> / <code>-c</code></td>
-<td>Validate syntax without executing</td>
+<td><code>--state &lt;path&gt;</code></td>
+<td>Save a checkpoint after each completed step</td>
 </tr>
 <tr>
-<td><code>--yes</code> / <code>-y</code></td>
-<td>Allow parallel execution without confirmation prompt</td>
+<td><code>--resume &lt;path&gt;</code></td>
+<td>Resume from a saved state file</td>
 </tr>
 <tr>
-<td><code>--agent &lt;name&gt;:&lt;model&gt;</code></td>
-<td>Default agent and model for all tasks</td>
+<td><code>--force</code></td>
+<td>Allow resume even if the source or contracts changed</td>
+</tr>
+<tr>
+<td><code>--interrupt-after &lt;n&gt;</code></td>
+<td>Simulate interruption after <code>n</code> steps</td>
+</tr>
+<tr>
+<td><code>--abort-after &lt;n&gt;</code></td>
+<td>Abort the run after <code>n</code> steps</td>
 </tr>
 </tbody></table>
-<h3>Skip behavior</h3>
-<p>The following files and directories are silently skipped during the walk:</p>
-<ul>
-<li>Hidden files and directories (starting with <code>.</code>)</li>
-<li>Files without a numeric prefix</li>
-<li>Non-task file extensions (not <code>.md</code> or <code>.ash</code>)</li>
-<li>Empty markdown files (no content after frontmatter)</li>
-<li>Empty ash scripts (no statements)</li>
-</ul>
-<h3>Directory orchestration inside scripts</h3>
-<p>The tree walker can also be invoked from within an ash script using <code>do @&quot;path/&quot;</code>:</p>
-<pre><code class="language-ash">do @&quot;tasks/&quot; with opencode
-</code></pre>
-<p>When the <code>@</code> path points to a directory, the same tree walker runs — walking the directory, discovering tasks, and executing them in order. See <a href="file-prompts.md">File-based Prompts</a>.</p>
-<h2>Ash Script Language</h2>
-<p>Ash scripts (<code>.ash</code>) provide a full scripting language for composing AI agents into automated workflows.</p>
-<h3>Agent calls</h3>
-<p>The <code>do</code> statement invokes an agent:</p>
-<pre><code class="language-ash">do &quot;Fix the login bug in src/auth/login.ts&quot; with opencode
-</code></pre>
-<table>
-<thead>
-<tr>
-<th>Clause</th>
-<th>Example</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>with &lt;agent&gt;</code></td>
-<td><code>with opencode</code></td>
-<td>Which agent to invoke</td>
-</tr>
-<tr>
-<td><code>using &lt;model&gt;</code></td>
-<td><code>using sonnet</code></td>
-<td>Override the AI model</td>
-</tr>
-<tr>
-<td><code>in &lt;path&gt;</code></td>
-<td><code>in &quot;/workspace&quot;</code></td>
-<td>Working directory for the agent</td>
-</tr>
-<tr>
-<td><code>compact &lt;directive&gt;</code></td>
-<td><code>compact &quot;truncate 32000&quot;</code></td>
-<td>Context management</td>
-</tr>
-</tbody></table>
-<h3>CLI flags</h3>
-<pre><code class="language-bash">ash script.ash                     # run a script
-ash tasks/                         # run directory mode
-ash --check script.ash             # validate syntax only
-ash -c script.ash                  # shorthand for --check
-ash --agent opencode:sonnet        # default agent and model
-ash tasks/ --dry-run               # preview without executing
-ash --config path/to/ash.yml      # custom config file path
-ash --continue-on-error            # keep going after task failure
-ash -k                             # shorthand for --continue-on-error
-</code></pre>
-<h2>Variables</h2>
-<p>Assign with <code>=</code> and reference by name:</p>
-<pre><code class="language-ash">NAME = &quot;world&quot;
-COUNT = 42
-MSG = &quot;hello ${NAME}&quot;
-</code></pre>
-<h3>Built-in variables</h3>
-<table>
-<thead>
-<tr>
-<th>Variable</th>
-<th>Set by</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>$?</code></td>
-<td><code>do</code>, <code>exec</code>, fn calls</td>
-<td>Exit code (0 = success)</td>
-</tr>
-<tr>
-<td><code>stdout</code></td>
-<td><code>do</code>, <code>exec</code></td>
-<td>Stdout from the last call</td>
-</tr>
-<tr>
-<td><code>stderr</code></td>
-<td><code>do</code>, <code>exec</code></td>
-<td>Stderr from the last call</td>
-</tr>
-<tr>
-<td><code>error</code></td>
-<td>eval try body failure</td>
-<td>Error message when a body statement fails</td>
-</tr>
-<tr>
-<td><code>report</code></td>
-<td>eval try evaluator block</td>
-<td>Captured <code>print</code> output from the <code>evaluate with</code> block</td>
-</tr>
-<tr>
-<td><code>$_attempt</code></td>
-<td><code>evaluate</code> body</td>
-<td>Current attempt number, 1-indexed</td>
-</tr>
-<tr>
-<td><code>$_max_attempts</code></td>
-<td><code>evaluate</code> body</td>
-<td>Total allowed attempts</td>
-</tr>
-<tr>
-<td><code>$_feedback</code></td>
-<td><code>evaluate</code> body</td>
-<td>Findings from the previous evaluation iteration</td>
-</tr>
-<tr>
-<td><code>$_evaluator_output</code></td>
-<td><code>evaluate</code> evaluator</td>
-<td>Full stdout from the evaluator</td>
-</tr>
-<tr>
-<td><code>$score</code></td>
-<td><code>evaluate</code> post-loop</td>
-<td>The final score (accepted or last attempted)</td>
-</tr>
-<tr>
-<td><code>$accepted</code></td>
-<td><code>evaluate</code> post-loop</td>
-<td>Whether the threshold was met</td>
-</tr>
-</tbody></table>
-<p>The <code>$</code> prefix is supported for backward compatibility (<code>$FILES</code>, <code>$DIFF</code>). Bare names without <code>$</code> are preferred.</p>
-<h2>Control Flow</h2>
-<p>All bodies use <code>{ }</code>:</p>
-<h3>If / else</h3>
-<pre><code class="language-ash">if $? == 0 {
-  print &quot;build passed&quot;
-} else if SCORE &gt; 0.8 {
-  print &quot;good enough&quot;
-} else {
-  print &quot;fail&quot;
-  exit 1
-}
-</code></pre>
-<h3>For loops</h3>
-<pre><code class="language-ash">for FILE in FILES {
-  exec eslint FILE
-}
-</code></pre>
-<h3>While loops</h3>
-<pre><code class="language-ash">while RETRIES &lt; 3 {
-  do &quot;Fix remaining issues&quot;
-  RETRIES = RETRIES + 1
-}
-</code></pre>
-<h3>Try blocks</h3>
-<p>Binary try — retries on failure, runs an optional fail block:</p>
-<pre><code class="language-ash">try {
-  do &quot;Deploy to staging&quot;
-} fail {
-  print &quot;deployment failed, rolling back&quot;
-} upto 3
-</code></pre>
-<h3>Evaluate blocks</h3>
-<p><code>evaluate</code> is a top-level statement that runs a body, evaluates the result using an external evaluator (agent, function, or command), and retries until a numeric score threshold is met or attempts are exhausted.</p>
-<pre><code class="language-ash">evaluate {
-  do &quot;Write a blog post about Rust&quot;
-} by @&quot;reviewer.md&quot; with opencode
-   accept by 85
-   upto 5
-</code></pre>
-<p>The <code>by</code> clause selects the evaluator — one of three forms:</p>
-<table>
-<thead>
-<tr>
-<th>Evaluator</th>
-<th>Syntax</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>Agent</td>
-<td><code>@&quot;prompt.md&quot; [with &lt;agent&gt;] [using &lt;model&gt;]</code></td>
-<td>An agent reviews the output and produces a score</td>
-</tr>
-<tr>
-<td>Function</td>
-<td><code>fn_name(args...)</code></td>
-<td>A user-defined function returns the score</td>
-</tr>
-<tr>
-<td>Command</td>
-<td><code>exec &quot;&lt;command&gt;&quot;</code></td>
-<td>A shell command outputs the score</td>
-</tr>
-</tbody></table>
-<p>The agent evaluator receives language-injected scoring instructions so prompts don&#39;t need to specify the output format. The agent must output:</p>
-<pre><code>SCORE: &lt;0-100 integer&gt;
-FINDINGS:
-&lt;actionable improvement feedback&gt;
-</code></pre>
-<h4>Per-iteration variables</h4>
-<p>Within each iteration&#39;s body, these variables are automatically set:</p>
-<table>
-<thead>
-<tr>
-<th>Variable</th>
-<th>Type</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>$_attempt</code></td>
-<td>Int</td>
-<td>Current attempt number, 1-indexed</td>
-</tr>
-<tr>
-<td><code>$_max_attempts</code></td>
-<td>Int</td>
-<td>Total allowed attempts</td>
-</tr>
-<tr>
-<td><code>$_feedback</code></td>
-<td>String</td>
-<td>Findings from the previous iteration (empty on attempt 1)</td>
-</tr>
-</tbody></table>
-<h4>Post-loop variables</h4>
-<p>After the evaluate block completes, these variables are set in the parent scope:</p>
-<table>
-<thead>
-<tr>
-<th>Variable</th>
-<th>Type</th>
-<th>On acceptance</th>
-<th>On exhaustion</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>$score</code></td>
-<td>Int</td>
-<td>The accepted score (&gt;= threshold)</td>
-<td>The last attempted score</td>
-</tr>
-<tr>
-<td><code>$accepted</code></td>
-<td>Bool</td>
-<td><code>true</code></td>
-<td><code>false</code></td>
-</tr>
-<tr>
-<td><code>$_evaluator_output</code></td>
-<td>String</td>
-<td>Full evaluator stdout from the accepting run</td>
-<td>Full evaluator stdout from the last run</td>
-</tr>
-</tbody></table>
-<h4>Outcomes</h4>
-<ul>
-<li><strong>Acceptance</strong> — score &gt;= threshold on any attempt. The loop terminates immediately. Side effects from the accepting iteration are preserved.</li>
-<li><strong>Exhaustion</strong> — all attempts complete without reaching the threshold. The last iteration&#39;s side effects are preserved for inspection.</li>
-<li><strong>Error</strong> — body crash, evaluator failure, or score extraction failure propagates immediately. No silent retry.</li>
-</ul>
-<h4>Example: branching on acceptance</h4>
-<pre><code class="language-ash">evaluate {
-  do &quot;Write documentation&quot;
-} by score_fn()
-   accept by 80
-   upto 5
-
-if $accepted {
-  print &quot;Approved with score $score&quot;
-  exec deploy docs/
-} else {
-  print &quot;Rejected (score $score), check output&quot;
-  exit 1
-}
-</code></pre>
-<h2>Functions</h2>
-<pre><code class="language-ash">fn review(FILE, MODEL) {
-  do &quot;Review ${FILE}&quot; with opencode using MODEL
-}
-
-fn build() {
-  exec npm run build
-}
-</code></pre>
-<p>Call with parentheses — required for both built-in and user functions:</p>
-<pre><code class="language-ash">FILES = get_src_files()
-review(&quot;src/auth.ts&quot;, &quot;sonnet&quot;)
-build()
-</code></pre>
-<h3>Scoping</h3>
-<p>Variables created inside <code>{ }</code> are local — not visible outside. Outer variables are readable but not writable inside a function.</p>
-<p>Functions compose naturally with <code>try</code>:</p>
-<pre><code class="language-ash">fn review_files(PATTERN, MODEL) {
-  for FILE in exec find . -name PATTERN {
-    try {
-      do &quot;Review ${FILE}&quot; with opencode using MODEL
-    } fail {
-      do &quot;Fix errors: ${stderr}&quot; with opencode compact &quot;truncate 16000&quot;
-    } upto 2
-  }
-}
-</code></pre>
-<h2>Built-in Tools</h2>
-<table>
-<thead>
-<tr>
-<th>Statement</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>exec cmd</code></td>
-<td>Run a shell command</td>
-</tr>
-<tr>
-<td><code>evaluate { } by ... accept by ... upto N</code></td>
-<td>Retry body until a score threshold is met, evaluated by an agent/function/command</td>
-</tr>
-<tr>
-<td><code>use &lt;agent&gt;</code></td>
-<td>Set the default agent for subsequent <code>do</code> calls</td>
-</tr>
-<tr>
-<td><code>print msg</code></td>
-<td>Print output</td>
-</tr>
-<tr>
-<td><code>include &quot;file.ash&quot;</code></td>
-<td>Load another ash script</td>
-</tr>
-<tr>
-<td><code>env KEY</code></td>
-<td>Read an environment variable</td>
-</tr>
-<tr>
-<td><code>exit code</code></td>
-<td>Exit the script</td>
-</tr>
-<tr>
-<td><code>return [val]</code></td>
-<td>Return from a function</td>
-</tr>
-<tr>
-<td><code>break</code></td>
-<td>Exit a for/while loop</td>
-</tr>
-<tr>
-<td><code>continue</code></td>
-<td>Skip to next loop iteration</td>
-</tr>
-<tr>
-<td><code>compact &quot;directive&quot;</code></td>
-<td>Set context window strategy</td>
-</tr>
-<tr>
-<td><code>within &lt;dir&gt; { }</code></td>
-<td>Run block in a different directory</td>
-</tr>
-</tbody></table>
-<h2>Session Blocks</h2>
-<p>Keep multiple <code>do</code> calls in a shared agent session:</p>
-<pre><code class="language-ash">session {
-  do &quot;Implement the token types&quot;
-  do &quot;Implement the value system&quot;
-  do &quot;Refactor the AST&quot;
-}
-</code></pre>
-<p>A toggle form (<code>begin</code> / <code>end</code>) spans non-contiguous code without nesting:</p>
-<pre><code class="language-ash">session begin
-do &quot;Research approach&quot;
-do &quot;Draft prototype&quot;
-session end
-
-# ... intervening code ...
-
-session begin
-do &quot;Finalize implementation&quot;
-session end
-</code></pre>
-<p>Mix toggle and block forms as long as they are not nested. <code>session begin</code> errs if a session is already active. <code>session end</code> errs without a matching <code>begin</code>.</p>
-<h2>Background and Parallel Execution</h2>
-<p>Run a statement in the background with <code>&amp;</code>:</p>
-<pre><code class="language-ash">do &quot;Long running analysis&quot; &amp;
-print &quot;main continues immediately&quot;
-wait
-</code></pre>
-<p>Run multiple statements in parallel with <code>wait { }</code>:</p>
-<pre><code class="language-ash">wait {
-  do &quot;Train model A&quot;
-  do &quot;Train model B&quot;
-}
-print &quot;both models done&quot;
-</code></pre>
-<h2>File-based Prompts (<code>@file</code>)</h2>
-<p>Load a prompt from a file with variable interpolation:</p>
-<pre><code class="language-ash">do @&quot;path/to/prompt.md&quot;
-</code></pre>
-<p>The file is read, <code>${VAR}</code> placeholders are resolved, and the result is sent to the agent.</p>
-<p><code>@&lt;path&gt;</code> loads the prompt from a file relative to the script:</p>
-<pre><code class="language-ash">do @skills/refactor.md with opencode
-do @skills/review.md with opencode using sonnet
-do @&#39;play_step${n}.md&#39; with opencode
-do @${DIR}/prompts/task.md with opencode
-</code></pre>
-<h3>Directory orchestration</h3>
-<p>If the <code>@</code> path points to a <strong>directory</strong> rather than a file, the task tree walker runs instead — the same mechanism used by <code>ash tasks/</code>:</p>
-<pre><code class="language-ash">do @&quot;tasks/&quot; with opencode
-</code></pre>
-<p>This walks the directory, discovers numbered <code>.md</code> and <code>.ash</code> files, and executes them in sorted order using the specified agent. Each <code>.md</code> file becomes a standalone task sent to the agent. Each <code>.ash</code> file is executed as a script with access to the same evaluator scope.</p>
-<p>This lets scripts recursively compose task directories:</p>
-<pre><code class="language-ash">do @&quot;review/&quot; with opencode
-do @&quot;fix/&quot; with opencode using sonnet
-if $? == 0 {
-  do @&quot;deploy/&quot; with opencode
-}
-</code></pre>
-<p>Individual task files can override the agent and model via YAML frontmatter, just like in directory mode.</p>
-<h2>REPL</h2>
-<p>Run <code>ash</code> with no arguments to enter interactive mode:</p>
-<pre><code class="language-bash">$ ash
-ash&gt; NAME = &quot;world&quot;
-ash&gt; print &quot;hello ${NAME}&quot;
-hello world
-</code></pre>
-<p>Commands: <code>.help</code>, <code>.clear</code>, <code>.vars</code>, <code>.exit</code>. Up/down arrows navigate history. Multi-line blocks (<code>if</code>, <code>for</code>, <code>session</code>) auto-detect continuation.</p>
+<p>Resume loads saved bindings and continues from the first incomplete step. Execution is at least once: a step interrupted before its completion was saved may run again, so effects may happen twice. By default a saved state is pinned to the source hash; resuming after the source changes is refused unless <code>--force</code> is passed.</p>
+<p>Exit codes: <code>0</code> on success, <code>1</code> on check/run failure, <code>2</code> on usage errors, <code>3</code> when interrupted, <code>130</code> when aborted.</p>
+<h3>Events</h3>
+<p>Each run emits ordered JSON objects (<code>run_start</code>, <code>step_start</code>, <code>step_end</code>, <code>call_start</code>, <code>call_end</code>, <code>print</code>, <code>retry</code>, <code>fallback</code>, <code>handler</code>, <code>failure</code>, <code>run_end</code>, and so on). Use <code>--events</code> to capture them to a file for auditing or tooling. Telemetry flags include <code>--telemetry-file</code>, <code>--telemetry-filter</code>, <code>--telemetry-payload</code>, <code>--telemetry-max-size-mb</code>, <code>--telemetry-max-files</code> and <code>--master</code> for forwarding to an <code>ashd</code> WebSocket endpoint.</p>
+<h3>Graph</h3>
+<p><code>ash graph</code> builds a static graph from the checked source: unit nodes marked <code>code</code>, <code>task</code> or <code>flow</code>, statement nodes, sequence edges, labelled branches, bounded loops, call edges and failure handlers. The same source positions identify steps in events.</p>
+<h3>Testing with the echo agent</h3>
+<p>The built-in <code>echo</code> agent returns the rendered prompt unchanged. Tasks with no <code>with</code> clause use it, so flows and contracts can be tested without invoking an external CLI.</p>
 <h2>Supported Agents</h2>
+<p>Agents are declared directly in an Ash file with a <code>cli</code> command, optional fixed <code>args</code>, and optional default <code>model</code> and <code>think</code> settings. The built-in <code>echo</code> agent is always available.</p>
+<h3>Common agent declarations</h3>
+<pre><code class="language-ash">agent opencode {
+  cli &quot;opencode&quot;
+  args [&quot;run&quot;]
+  model &quot;gpt-5&quot;
+  think &quot;high&quot;
+}
+
+agent claude {
+  cli &quot;claude&quot;
+  args [&quot;--print&quot;]
+  model &quot;claude-sonnet-4&quot;
+}
+
+agent codex {
+  cli &quot;codex&quot;
+  args [&quot;run&quot;]
+}
+
+agent aider {
+  cli &quot;aider&quot;
+  model &quot;sonnet&quot;
+}
+</code></pre>
 <table>
 <thead>
 <tr>
 <th>Agent</th>
-<th>Description</th>
+<th>CLI</th>
+<th>Typical args</th>
+<th>Install</th>
 </tr>
 </thead>
 <tbody><tr>
-<td><code>echo</code></td>
-<td>Built-in passthrough for testing</td>
-</tr>
-<tr>
+<td>opencode</td>
 <td><code>opencode</code></td>
-<td>OpenCode CLI agent</td>
+<td><code>[&quot;run&quot;]</code></td>
+<td><code>npm i -g @anomalyco/opencode</code></td>
 </tr>
 <tr>
-<td><code>claude-code</code></td>
-<td>Anthropic Claude Code</td>
+<td>claude-code</td>
+<td><code>claude</code></td>
+<td><code>[&quot;--print&quot;]</code></td>
+<td><code>npm i -g @anthropic-ai/claude-code</code></td>
 </tr>
 <tr>
+<td>aider</td>
 <td><code>aider</code></td>
-<td>Aider AI pair programming</td>
+<td><code>[]</code></td>
+<td><code>pip install aider-chat</code></td>
+</tr>
+<tr>
+<td>codex</td>
+<td><code>codex</code></td>
+<td><code>[&quot;run&quot;]</code></td>
+<td><code>npm i -g @openai/codex</code></td>
+</tr>
+<tr>
+<td>gemini-cli</td>
+<td><code>gemini</code></td>
+<td><code>[&quot;-p&quot;]</code></td>
+<td><code>npm i -g @google/gemini-cli</code></td>
+</tr>
+<tr>
+<td>kimi</td>
+<td><code>kimi</code></td>
+<td><code>[&quot;-p&quot;]</code></td>
+<td>see Kimi install docs</td>
+</tr>
+<tr>
+<td>pi</td>
+<td><code>pi</code></td>
+<td><code>[]</code></td>
+<td><code>npm i -g @picoglobal/pi</code></td>
+</tr>
+<tr>
+<td>goose</td>
+<td><code>goose</code></td>
+<td><code>[&quot;run&quot;]</code></td>
+<td><code>brew install goose</code></td>
+</tr>
+<tr>
+<td>qwen-code</td>
+<td><code>qwen</code></td>
+<td><code>[&quot;run&quot;]</code></td>
+<td><code>pip install qwen-code</code></td>
+</tr>
+<tr>
+<td>amazon-q</td>
+<td><code>q</code></td>
+<td><code>[&quot;-p&quot;]</code></td>
+<td><code>npm i -g @aws/q</code></td>
+</tr>
+<tr>
+<td>echo</td>
+<td>built-in</td>
+<td>—</td>
+<td>Always available</td>
 </tr>
 </tbody></table>
-<h3>Auto-discovery</h3>
-<p>Agents are auto-discovered on your PATH. Run to refresh:</p>
-<pre><code class="language-bash">ash discover
+<h3>Using an agent</h3>
+<pre><code class="language-ash">task review(repo: text) -&gt; text {
+  purpose &quot;review the repository&quot;
+  with opencode
+  instruct &quot;Review {repo} and report the most important issues.&quot;
+  within 10m
+} retry 2
+</code></pre>
+<p>A task can override the agent&#39;s defaults:</p>
+<pre><code class="language-ash">task quick-review(repo: text) -&gt; text {
+  with claude
+  model &quot;claude-haiku-4&quot;
+  think &quot;low&quot;
+  instruct &quot;Review {repo} briefly.&quot;
+}
 </code></pre>
 <h3>Custom agents</h3>
-<p>Add custom CLI-based agents in <code>ash.yml</code>:</p>
-<pre><code class="language-yaml">agents:
-  my-tool:
-    type: local-cli
-    cmd: my-tool
-    message_flag: &quot;--prompt&quot;
-    yes_flag: &quot;--yes&quot;
+<p>Any CLI can be wrapped by an <code>agent</code> declaration. The runtime invokes the CLI with its fixed <code>args</code> followed by the rendered instruction as the final argument:</p>
+<pre><code class="language-ash">agent my-tool {
+  cli &quot;my-tool&quot;
+  args [&quot;--prompt&quot;, &quot;--yes&quot;]
+}
 </code></pre>
+<p><code>cli</code> is required; agent definitions are resolved at load time and cannot be called as units. To test flows without an external CLI, omit <code>with</code> and use the built-in <code>echo</code> agent.</p>
 <h2>Building from Source</h2>
+<p>Build the <code>ash-next</code> crate:</p>
 <pre><code class="language-bash">git clone https://github.com/kenny1125nz/ash-lang.git
-cd ash
+cd ash-lang/ash-next
 cargo build --release
 </code></pre>
-<p>Requirements: Rust 1.70+</p>
+<p>Run the test suite, including the golden conformance fixtures:</p>
+<pre><code class="language-bash">cargo test
+</code></pre>
+<p>Requirements: Rust stable (edition 2021).</p>
 <h2>License</h2>
 <p>AGPLv3</p>
 <h2>VS Code Extension</h2>
-<p>Syntax highlighting, check, and run commands for Ash (<code>.ash</code>) agent shell scripts.</p>
-<p>The extension provides language tooling only — the Ash runtime is a separate CLI. Install it via npm or download from GitHub Releases:</p>
+<p>Language support for Ash v0 <code>.ash</code> scripts: syntax highlighting, checking, and running.</p>
+<p>The extension provides language tooling only — the Ash runtime is a separate CLI. Install it via npm or download it from GitHub Releases:</p>
 <pre><code class="language-sh">npm i -g @ash-lang/cli
 </code></pre>
 <h3>Features</h3>
 <ul>
-<li>Syntax highlighting for <code>.ash</code> files — variables, strings, control flow, agent calls</li>
-<li>Run script — executes the current <code>.ash</code> file with the ash runtime</li>
-<li>Check script — validates syntax without executing</li>
+<li>Syntax highlighting for Ash v0 — types and interfaces, regex field rules, agent declarations, tasks, flows, contracts, bounded loops, handlers, interpolation, file references and durations</li>
+<li>Check script — runs <code>ash check &lt;file&gt; --json</code> and reports diagnostics inline</li>
+<li>Run script — runs <code>ash run &lt;file&gt;</code> and streams stdout/stderr to the output panel</li>
+<li>Stop script — terminates the running script</li>
 </ul>
 <h3>Commands</h3>
 <table>
@@ -803,7 +1072,7 @@ cargo build --release
 <tr>
 <td><code>ash.checkScript</code></td>
 <td>Ash: Check Script</td>
-<td>Validate syntax of the active <code>.ash</code> file</td>
+<td>Statically check the active <code>.ash</code> file</td>
 </tr>
 <tr>
 <td><code>ash.stopScript</code></td>

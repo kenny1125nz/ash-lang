@@ -136,10 +136,10 @@ describe("ActorManagementPanel", () => {
     );
 
     fireEvent.click(screen.getByText("assess"));
-    expect(onSelect).toHaveBeenCalledWith([0, 0]);
+    expect(onSelect).toHaveBeenCalledWith("brainstorming/01-assess.md");
 
     fireEvent.click(screen.getByText("validate"));
-    expect(onSelect).toHaveBeenCalledWith([1, 0, 0]);
+    expect(onSelect).toHaveBeenCalledWith("planner/master_planning/01-validate.md");
 
     expect(onSelect).toHaveBeenCalledTimes(2);
   });
@@ -213,10 +213,11 @@ describe("Per-container override tree rendering", () => {
         root={tree}
         activeSelection={null}
         expandedPaths={new Set([
-          JSON.stringify([]),
-          JSON.stringify([0]),
-          JSON.stringify([0, 1]),
+          "",
+          "goal",
+          "goal/actors",
         ])}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onToggleExpand={() => {}}

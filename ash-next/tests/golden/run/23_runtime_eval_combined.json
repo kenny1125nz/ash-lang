@@ -1,0 +1,12 @@
+{
+  "phase": "run",
+  "expect": "error",
+  "exit_nonzero": true,
+  "stdout": [],
+  "failure_kind": "invalid",
+  "stderr_contains_all": [
+    "eval contract failed",
+    "x is empty",
+    "x is \"other\""
+  ]
+}

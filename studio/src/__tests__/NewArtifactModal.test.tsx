@@ -125,64 +125,64 @@ describe("NewArtifact flow integration in AppShell", () => {
     ));
   });
 
-  const expandAll = (id: string) => {
+  const expandRoot = (id: string) => {
     const s = new Set<string>();
-    s.add(JSON.stringify([]));
+    s.add("");
     store.setExpandedPaths(id, s);
   };
 
   it("right-clicking a container shows New sub-menu", () => {
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
-    expandAll(id);
+    store.setActiveSelection(id, "goal/01-vision.md");
+    expandRoot(id);
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
     fireEvent.contextMenu(screen.getAllByText("Goal")[0]);
-    expect(screen.getByText("New ▸")).toBeInTheDocument();
+    expect(screen.getByText("New")).toBeInTheDocument();
   });
 
   it("right-clicking project root shows New sub-menu", () => {
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
-    expandAll(id);
+    store.setActiveSelection(id, "goal/01-vision.md");
+    expandRoot(id);
     const { container } = render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
     // Root node is the first .tree-label in the tree
     const rootLabel = container.querySelector(".tree-panel .tree-label");
     if (rootLabel) fireEvent.contextMenu(rootLabel);
-    expect(screen.getByText("New ▸")).toBeInTheDocument();
+    expect(screen.getByText("New")).toBeInTheDocument();
   });
 
   it("right-clicking a file leaf does not show New sub-menu", () => {
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    // Expand path so 01-vision.md is visible
+    // Expand paths so 01-vision.md (under Goal) is visible
     const s = new Set<string>();
-    s.add(JSON.stringify([]));
-    s.add(JSON.stringify([0]));
+    s.add("");
+    s.add("goal");
     store.setExpandedPaths(id, s);
-    store.setActiveSelection(id, [0, 0]);
+    store.setActiveSelection(id, "goal/01-vision.md");
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
     fireEvent.contextMenu(screen.getByText("01-vision.md"));
-    expect(screen.queryByText("New ▸")).not.toBeInTheDocument();
+    expect(screen.queryByText("New")).not.toBeInTheDocument();
   });
 
   it("New sub-menu shows all 5 artifact types", () => {
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
-    expandAll(id);
+    store.setActiveSelection(id, "goal/01-vision.md");
+    expandRoot(id);
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
     fireEvent.contextMenu(screen.getAllByText("Goal")[0]);
-    fireEvent.mouseEnter(screen.getByText("New ▸"));
+    fireEvent.mouseEnter(screen.getByText("New"));
     const getAllInMenu = (text: string) =>
       screen.getAllByText(text).filter((el) => el.closest(".tree-context-menu"));
     expect(getAllInMenu("Goal").length).toBeGreaterThanOrEqual(1);
@@ -195,13 +195,13 @@ describe("NewArtifact flow integration in AppShell", () => {
   it("selecting Goal from New sub-menu opens modal with correct container", () => {
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
-    expandAll(id);
+    store.setActiveSelection(id, "goal/01-vision.md");
+    expandRoot(id);
     render(<AppShell />);
     act(() => { new Promise((r) => setTimeout(r, 0)); });
 
     fireEvent.contextMenu(screen.getAllByText("Goal")[0]);
-    fireEvent.mouseEnter(screen.getByText("New ▸"));
+    fireEvent.mouseEnter(screen.getByText("New"));
     fireEvent.click(screen.getAllByText("Goal").filter(
       (el) => el.closest(".tree-context-menu")
     )[0]);
@@ -215,14 +215,14 @@ describe("NewArtifact flow integration in AppShell", () => {
     vi.stubGlobal("fetch", fetchMock);
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
-    expandAll(id);
+    store.setActiveSelection(id, "goal/01-vision.md");
+    expandRoot(id);
     render(<AppShell />);
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
     // Open New → Goal modal
     fireEvent.contextMenu(screen.getAllByText("Goal")[0]);
-    fireEvent.mouseEnter(screen.getByText("New ▸"));
+    fireEvent.mouseEnter(screen.getByText("New"));
     fireEvent.click(screen.getAllByText("Goal").filter(
       (el) => el.closest(".tree-context-menu")
     )[0]);
@@ -252,16 +252,16 @@ describe("NewArtifact flow integration in AppShell", () => {
     vi.stubGlobal("fetch", fetchMock);
     const id = store.addTab("/test/p", MOCK_TREE);
     store.switchTab(id);
-    store.setActiveSelection(id, [0, 0]);
+    store.setActiveSelection(id, "goal/01-vision.md");
     const s = new Set<string>();
-    s.add(JSON.stringify([]));
+    s.add("");
     store.setExpandedPaths(id, s);
     render(<AppShell />);
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
     // Right-click Design container → New → Design
     fireEvent.contextMenu(screen.getAllByText("Design")[0]);
-    fireEvent.mouseEnter(screen.getByText("New ▸"));
+    fireEvent.mouseEnter(screen.getByText("New"));
     fireEvent.click(screen.getAllByText("Design").filter(
       (el) => el.closest(".tree-context-menu")
     )[0]);

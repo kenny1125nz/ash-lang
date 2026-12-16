@@ -1,44 +1,54 @@
 ---
-{"id": "file-prompts", "title": "File-based Prompts"}
+{"id": "file-prompts", "title": "File Prompts and Templates"}
 ---
 
-## File-based Prompts (`@file`)
+## File Prompts and Templates
 
-Load a prompt from a file with variable interpolation:
+`@path` in a task's `instruct`, an inline `do`, or a `retry ... with @file` clause refers to a file relative to the declaring file:
 
 ```ash
-do @"path/to/prompt.md"
+task plan-onboarding(repo: text, facts: file) -> Plan {
+  with opencode
+  instruct @prompts/plan.md
+} retry 2 with @prompts/retry.md
 ```
 
-The file is read, `${VAR}` placeholders are resolved, and the result is sent to the agent.
-
-`@<path>` loads the prompt from a file relative to the script:
-
 ```ash
-do @skills/refactor.md with opencode
-do @skills/review.md with opencode using sonnet
-do @'play_step${n}.md' with opencode
-do @${DIR}/prompts/task.md with opencode
+do @prompts/review.md
 ```
 
-### Directory orchestration
+### Task instruction files
 
-If the `@` path points to a **directory** rather than a file, the task tree walker runs instead — the same mechanism used by `ash tasks/`:
+`instruct @file` reads the file as the task's instruction. Task instructions are templates over the unit's inputs, but interpolation is applied to `instruct "<text>"` templates; a file prompt is read as-is.
+
+### Retry feedback files
+
+`retry n with @file` adds extra retry instructions after a failed attempt. The file may contain `{feedback}`, which is replaced with the combined `eval` and failure feedback from the previous attempt:
 
 ```ash
-do @"tasks/" with opencode
+# prompts/retry.md
+The previous attempt was rejected. Fix these issues:
+{feedback}
 ```
 
-This walks the directory, discovers numbered `.md` and `.ash` files, and executes them in sorted order using the specified agent. Each `.md` file becomes a standalone task sent to the agent. Each `.ash` file is executed as a script with access to the same evaluator scope.
+If the file has no `{feedback}` placeholder, its contents are appended before the feedback text. `with @file` is only valid on task retries, not code retries.
 
-This lets scripts recursively compose task directories:
+### Sample types
+
+`@path` is also used for `type Name = like @samples/sample.json`:
 
 ```ash
-do @"review/" with opencode
-do @"fix/" with opencode using sonnet
-if $? == 0 {
-  do @"deploy/" with opencode
+type Finding = like @samples/finding.json
+```
+
+### Templates
+
+Text templates interpolate values with `{expression}` and escape a literal brace with `{{`:
+
+```ash
+task explain(module: text) -> text {
+  instruct "Explain module {module} and return a concise summary."
 }
 ```
 
-Individual task files can override the agent and model via YAML frontmatter, just like in directory mode.
+In `run` commands, each interpolation is shell-quoted as one argument, so paths, records and lists are safe to pass through.

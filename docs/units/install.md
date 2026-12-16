@@ -20,5 +20,11 @@ Place the binary alongside `ash.js` in the npm package directory if the automati
 
 ### Requirements
 
-- Rust 1.70+ (for building from source)
+- Rust stable (for building from source)
 - Node.js (for npm install)
+
+### Verify the install
+
+```bash
+ash check example.ash
+```

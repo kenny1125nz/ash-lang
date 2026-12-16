@@ -1,55 +1,68 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
-const varsShellCode = `MSG = "hello"
-ITEMS = ["a", "b", "c"]
-FIRST = ITEMS[0]
-print "count: \${len(ITEMS)}"
-working_dir = $(pwd)`;
+const helloCode = `input name: text = "world"
 
-const agentCallsCode = `do "Review this code" with opencode
-
-try {
-  do "Fix the bug" with fixer
-} fail {
-  do "Retry: \${stderr}"
-} upto 3`;
-
-const controlFlowCode = `for FILE in FILES {
-  do "Review \${FILE}"
-  if $? != 0 { exit 1 }
-}
-
-exec npm test
-if $? == 0 {
-  print "all good"
+flow main() {
+  print "hello {name}"
 }`;
 
-const functionsCode = `fn review(path) {
-  do "Review \${path}" with opencode
+const typesCode = `type Tier = "architectural" | "component" | "leaf"
+
+interface Plan {
+  module: text          # /^[a-z][a-z0-9-]*$/
+  tier: Tier
+  config: file          # /\\.json$/
+  notes?: text
 }
 
-include "helpers.ash"
-review("src/main.rs")`;
+flow main(plan: Plan) {
+  print "{plan.module}: {plan.tier}"
+}`;
 
-const shebangCode = `#!opencode:1.0
+const taskCode = `agent opencode {
+  cli "opencode"
+  args ["run"]
+  model "gpt-5"
+  think "high"
+}
 
-do "Review src/" with opencode`;
+task review(repo: text) -> Review {
+  purpose "judge whether the change is ready"
+  with opencode
+  instruct @prompts/review.md
+  within 10m
+} retry 2 with @prompts/retry.md`;
 
-const yamlCode = `---
-agent: opencode
-model: sonnet
----
+const controlFlowCode = `up to 3 times {
+  b = build(repo)
+  if b.passed: done
+  fix-build(repo, b.log)
+} otherwise: fail "build still failing"
 
-# Task Title
+when review.verdict {
+  "approve": open-pr(repo, "Onboard {repo}")
+  "revise":  rework(repo, review.notes)
+  "reject":  fail "rejected: {review.notes}"
+}`;
 
-The prompt content goes here...`;
+const failureCode = `review = review-change(repo, plan) on failure f {
+  return queue-manual-review(repo, f.reason)
+} on failure f {
+  print "{repo}: {f.step} failed: {f.reason}"
+}
 
-const treeCode = `tasks/
-├── 01-research.md
-├── 02-implement.md
-├── 03-review.ash
-└── 04-deploy.md`;
+x = collect-facts(repo) on failure: recover with cached-facts(repo)`;
+
+const treeCode = `project/
+├── main.ash
+├── units/
+│   └── shared.ash
+├── prompts/
+│   ├── plan.md
+│   └── retry.md
+└── samples/
+    └── finding.json`;
 ---
 
 <BaseLayout title="Documentation">
@@ -59,112 +72,102 @@ const treeCode = `tasks/
 
     <h3 class="text-lg font-semibold mb-3">Installation</h3>
     <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-4"><code>npm install -g @ash-lang/cli</code></pre>
-    <p class="text-text-secondary text-sm leading-relaxed mb-8">Verify it's installed:</p>
-    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code>ash discover</code></pre>
+    <p class="text-text-secondary text-sm leading-relaxed mb-8">Create an <code class="text-accent-green text-sm font-mono">.ash</code> file and validate it:</p>
+
+    <h3 class="text-lg font-semibold mb-3">Your first flow</h3>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-4"><code set:html={helloCode} /></pre>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code>ash hello.ash
+ash run hello.ash --input '&#123;"name": "Ash"&#125;'
+ash check hello.ash</code></pre>
 
     <p class="text-text-secondary mb-8 leading-relaxed">
-      <strong>Built-in support:</strong> opencode, claude-code, aider, codex, gemini-cli, kimi, and more. See <a href="/agents" class="text-accent-green hover:underline">supported agents</a> for the full list and default configs.
+      Ash is a small typed language for composing <strong>code</strong>, <strong>task</strong> and <strong>flow</strong> units under contracts. Every value has a type, values crossing unit boundaries are validated at run time, and scripts are statically checked before they run.
     </p>
 
-    <p class="text-text-secondary mb-4 leading-relaxed">Use <code class="text-accent-green text-sm font-mono">--agent</code> to specify which agent to run with:</p>
-    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code>ash --agent opencode ./tasks</code></pre>
+    <p class="text-text-secondary mb-4 leading-relaxed">Tasks run on coding agent CLIs. Declare an agent and select it with <code class="text-accent-green text-sm font-mono">with</code>:</p>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code set:html={taskCode} /></pre>
 
-    <p class="text-text-secondary text-sm leading-relaxed mb-8">The <code class="text-accent-green text-sm font-mono">tasks/</code> folder contains numbered <code class="text-accent-green text-sm font-mono">.md</code> files — each file is one task sent to the agent, executed in sorted order. Drop in an <code class="text-accent-green text-sm font-mono">.ash</code> file when you need loops, retries, or conditionals. See <a href="/docs#how-it-works" class="text-accent-green hover:underline">How Ash Works</a> for the expected folder layout.</p>
-
-    <p class="text-text-secondary mb-4 leading-relaxed">If you add a new agent after ash was already installed, run:</p>
-    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code>ash discover</code></pre>
-
-    <p class="text-text-secondary mb-4 leading-relaxed">Any CLI-based agent can be configured manually via <code class="text-accent-green text-sm font-mono">ash.yml</code>:</p>
-    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code>agents:
-  my-tool:
-    type: local-cli
-    cmd: my-tool
-    message_flag: "--prompt"
-    yes_flag: "--yes"</code></pre>
+    <p class="text-text-secondary text-sm leading-relaxed mb-8">When <code class="text-accent-green text-sm font-mono">with</code> is omitted, the built-in <code class="text-accent-green text-sm font-mono">echo</code> agent returns the rendered prompt unchanged — useful for tests and dry runs. See <a href="/agents" class="text-accent-green hover:underline">supported agents</a> for common CLI declarations.</p>
   </section>
 
   <!-- How Ash Works -->
   <section id="how-it-works" class="py-16 md:py-24 border-t border-border max-w-4xl mx-auto">
     <h2 class="text-2xl md:text-3xl font-bold mb-4">How Ash Works</h2>
-    <p class="text-text-secondary mb-10 leading-relaxed">Drop markdown files in a folder, number them, and run. Each file is a task sent to an AI agent. Output flows between steps.</p>
+    <p class="text-text-secondary mb-10 leading-relaxed">An Ash script declares types, agents and units, then composes them in a flow. The same declarations are checked statically, rendered into a graph, and executed with typed values and implicit failures.</p>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
       <div class="bg-bg-secondary border border-border rounded-lg p-6">
         <div class="flex items-center justify-between mb-3">
-          <h3 class="text-lg font-semibold">tasks/</h3>
-          <span class="text-xs text-accent-green font-medium">Step 1: Create a folder of tasks</span>
+          <h3 class="text-lg font-semibold">Project files</h3>
+          <span class="text-xs text-accent-green font-medium">Prompts and samples are referenced with @path</span>
         </div>
         <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={treeCode} /></pre>
       </div>
 
       <div class="bg-bg-secondary border border-border rounded-lg p-6">
         <div class="flex items-center justify-between mb-3">
-          <h3 class="text-lg font-semibold">Terminal</h3>
-          <span class="text-xs text-accent-green font-medium">Step 2: Run — agents execute each task in order</span>
+          <h3 class="text-lg font-semibold">Three unit kinds</h3>
+          <span class="text-xs text-accent-green font-medium">Same contract shape</span>
         </div>
-        <div class="terminal" id="terminal">
-          <div class="terminal-line" style="animation-delay:0.2s"><span class="tp">$</span> ash --agent opencode tasks/</div>
-          <div class="terminal-line" style="animation-delay:0.8s"><span class="tp">[1/4]</span> 01-research.md → <span class="ag">opencode</span> <span class="model">sonnet-4</span></div>
-          <div class="terminal-line" style="animation-delay:1.4s"><span class="tp">[2/4]</span> 02-implement.md → <span class="ag">claude-code</span> <span class="model">claude-sonnet-4</span></div>
-          <div class="terminal-line" style="animation-delay:2.0s"><span class="tp">[3/4]</span> 03-review.ash <span class="ash-ext">(shebang: codex)</span></div>
-          <div class="terminal-line" style="animation-delay:2.6s"><span class="tp">[4/4]</span> 04-deploy.md → <span class="ag">opencode</span> <span class="model">haiku-flash</span></div>
-          <div class="terminal-line" style="animation-delay:3.2s;color:#10a08a">4 tasks, 4 passed</div>
-        </div>
+        <ul class="space-y-3 text-sm text-text-secondary">
+          <li><code class="text-accent-green text-xs bg-bg-tertiary px-1.5 py-0.5 rounded">code</code> — deterministic work, driven by <code>run "command"</code></li>
+          <li><code class="text-accent-green text-xs bg-bg-tertiary px-1.5 py-0.5 rounded">task</code> — agentic work, driven by <code>instruct</code> and <code>with &lt;agent&gt;</code></li>
+          <li><code class="text-accent-green text-xs bg-bg-tertiary px-1.5 py-0.5 rounded">flow</code> — orchestration with typed bindings, branches and bounded loops</li>
+        </ul>
+        <p class="text-text-secondary text-sm mt-4 leading-relaxed">Contracts add <code>purpose</code>, <code>eval</code>, <code>within</code>, <code>retry</code> and <code>fallback</code>. Failures propagate implicitly and can be handled at the call site or flow boundary.</p>
       </div>
     </div>
   </section>
 
   <!-- Syntax Reference -->
   <section class="py-16 md:py-24 border-t border-border max-w-4xl mx-auto">
-    <h2 class="text-2xl md:text-3xl font-bold mb-4">When You Need Full Orchestration</h2>
-    <p class="text-text-secondary mb-10 leading-relaxed">Markdown tasks handle simple agent calls. Drop in an <code class="text-accent-green text-sm font-mono">.ash</code> file when a single prompt isn't enough — variables, conditionals, shell commands within one step. Standalone scripts give you the full language: loops, retry, parallelism, functions. Same runtime, same state passing. Just add power as you need it.</p>
+    <h2 class="text-2xl md:text-3xl font-bold mb-4">Language at a Glance</h2>
+    <p class="text-text-secondary mb-10 leading-relaxed">Typed records and closed sets, typed task results, bounded loops, exhaustive branches, and inspect-only failure records.</p>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
       <div class="bg-bg-secondary border border-border rounded-lg p-6">
-        <h3 class="text-lg font-semibold mb-3">Variables, Strings & Shell</h3>
-        <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={varsShellCode} /></pre>
+        <h3 class="text-lg font-semibold mb-3">Types &amp; Field Rules</h3>
+        <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={typesCode} /></pre>
       </div>
 
       <div class="bg-bg-secondary border border-border rounded-lg p-6">
-        <h3 class="text-lg font-semibold mb-3">Agent Calls</h3>
-        <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={agentCallsCode} /></pre>
+        <h3 class="text-lg font-semibold mb-3">Agents &amp; Tasks</h3>
+        <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={taskCode} /></pre>
       </div>
 
       <div class="bg-bg-secondary border border-border rounded-lg p-6">
-        <h3 class="text-lg font-semibold mb-3">Control Flow</h3>
+        <h3 class="text-lg font-semibold mb-3">Bounded Loops &amp; Branches</h3>
         <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={controlFlowCode} /></pre>
       </div>
 
       <div class="bg-bg-secondary border border-border rounded-lg p-6">
-        <h3 class="text-lg font-semibold mb-3">Functions & Composition</h3>
-        <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={functionsCode} /></pre>
+        <h3 class="text-lg font-semibold mb-3">Failures &amp; Recovery</h3>
+        <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={failureCode} /></pre>
       </div>
     </div>
 
-    <p class="text-text-secondary text-sm mb-4">For <code class="text-accent-green text-sm font-mono">.ash</code> scripts, declare the agent with a shebang:</p>
-    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code set:html={shebangCode} /></pre>
+    <p class="text-text-secondary text-sm mb-4">Inline one-off steps use <code class="text-accent-green text-sm font-mono">do</code> and <code class="text-accent-green text-sm font-mono">run</code>; file prompts use <code class="text-accent-green text-sm font-mono">@path</code>:</p>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code>do @prompts/pf6-shell-migration.md
+do "Update library versions in package.json for &#123;app&#125;. Edit files only." with opencode
+sha = run "git rev-parse HEAD" -> text</code></pre>
 
-    <p class="text-text-secondary text-sm mb-4">For <code class="text-accent-green text-sm font-mono">.md</code> tasks, optionally set the agent in YAML frontmatter:</p>
-    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code set:html={yamlCode} /></pre>
+    <p class="text-text-secondary text-sm mb-4">Inputs replace script arguments and are validated against their declared types:</p>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm mb-8"><code>input repos: text[]
+input app: text = "bispricingapp"
+
+flow main() &#123;
+  for each repo in repos &#123;
+    print "onboarding &#123;repo&#125;"
+  &#125;
+&#125;</code></pre>
+
+    <p class="text-text-secondary text-sm mb-4">CLI commands:</p>
+    <pre class="bg-bg-tertiary rounded-lg p-4 overflow-x-auto font-mono text-sm"><code>ash script.ash                  # run
+ash check script.ash            # static checks (--json for diagnostics)
+ash parse script.ash            # parse check
+ash graph script.ash            # flow graph as JSON
+ash graph script.ash dot        # flow graph as Graphviz DOT
+ash run script.ash --events out.jsonl --state state.json
+ash run script.ash --resume state.json</code></pre>
   </section>
 </BaseLayout>
-
-<script>
-  (function() {
-    var terminal = document.querySelector('.terminal');
-    if (terminal && 'IntersectionObserver' in window) {
-      var observer = new IntersectionObserver(function(entries) {
-        entries.forEach(function(entry) {
-          if (entry.isIntersecting) {
-            terminal.classList.remove('visible');
-            void terminal.offsetWidth;
-            terminal.classList.add('visible');
-          }
-        });
-      }, { threshold: 0.3 });
-      observer.observe(terminal);
-    } else if (terminal) {
-      terminal.classList.add('visible');
-    }
-  })();
-</script>

@@ -1,0 +1,9 @@
+{
+  "phase": "run",
+  "expect": "error",
+  "exit_nonzero": true,
+  "stdout": [
+    "caught: inner-failed"
+  ],
+  "stderr_contains": "inner-failed"
+}

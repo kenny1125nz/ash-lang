@@ -22,15 +22,15 @@ const fixture: TreeNode = {
 
 function expandedRoot() {
   const s = new Set<string>();
-  s.add(JSON.stringify([]));
+  s.add("");
   return s;
 }
 
 function expandedAll() {
   const s = new Set<string>();
-  s.add(JSON.stringify([]));
-  s.add(JSON.stringify([0]));
-  s.add(JSON.stringify([1]));
+  s.add("");
+  s.add("goal");
+  s.add("design");
   return s;
 }
 
@@ -41,6 +41,7 @@ describe("ProjectTree", () => {
         root={fixture}
         activeSelection={null}
         expandedPaths={new Set()}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -56,6 +57,7 @@ describe("ProjectTree", () => {
         root={fixture}
         activeSelection={null}
         expandedPaths={expandedRoot()}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -72,6 +74,7 @@ describe("ProjectTree", () => {
         root={fixture}
         activeSelection={null}
         expandedPaths={expandedAll()}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -82,12 +85,13 @@ describe("ProjectTree", () => {
   });
 
   it("clicking a file node triggers onSelect", () => {
-    const selections: number[][] = [];
+    const selections: string[] = [];
     render(
       <ProjectTree
         root={fixture}
         activeSelection={null}
         expandedPaths={expandedAll()}
+        containerFilter={[]}
         onSelect={(sel) => selections.push(sel)}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -97,16 +101,17 @@ describe("ProjectTree", () => {
   
     fireEvent.click(screen.getByText("01-vision.md"));
     expect(selections.length).toBe(1);
-    expect(selections[0]).toEqual([0, 0]);
+    expect(selections[0]).toEqual("goal/01-vision.md");
   });
 
   it("clicking a different node moves the selection", () => {
-    const selections: number[][] = [];
+    const selections: string[] = [];
     render(
       <ProjectTree
         root={fixture}
         activeSelection={null}
         expandedPaths={expandedAll()}
+        containerFilter={[]}
         onSelect={(sel) => selections.push(sel)}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -117,15 +122,16 @@ describe("ProjectTree", () => {
     fireEvent.click(screen.getByText("01-vision.md"));
     fireEvent.click(screen.getByText("01-ui-ux.md"));
     expect(selections.length).toBe(2);
-    expect(selections[1]).toEqual([1, 0]);
+    expect(selections[1]).toEqual("design/01-ui-ux.md");
   });
 
   it("applies selected class to the active node", () => {
     render(
       <ProjectTree
         root={fixture}
-        activeSelection={[0, 0]}
+        activeSelection="goal/01-vision.md"
         expandedPaths={expandedAll()}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -140,13 +146,14 @@ describe("ProjectTree", () => {
 
   it("toggles chevron direction on expand/collapse", () => {
     const expanded = new Set<string>();
-    expanded.add(JSON.stringify([]));
+    expanded.add("");
 
     const { rerender } = render(
       <ProjectTree
         root={fixture}
         activeSelection={null}
         expandedPaths={expanded}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -156,13 +163,14 @@ describe("ProjectTree", () => {
 
     const rootNode = screen.getByText("my-project");
     const chevron = rootNode.previousSibling;
-    expect(chevron?.textContent).toBe("▼");
+    expect(chevron).toHaveClass("tree-chevron--expanded");
 
     rerender(
       <ProjectTree
         root={fixture}
         activeSelection={null}
         expandedPaths={new Set()}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={() => {}}
         onRunTask={() => {}}
@@ -172,7 +180,7 @@ describe("ProjectTree", () => {
 
     const rootNode2 = screen.getByText("my-project");
     const chevron2 = rootNode2.previousSibling;
-    expect(chevron2?.textContent).toBe("▶");
+    expect(chevron2).not.toHaveClass("tree-chevron--expanded");
   });
 
   it("right-click on leaf triggers onContextMenu", () => {
@@ -182,6 +190,7 @@ describe("ProjectTree", () => {
         root={fixture}
         activeSelection={null}
         expandedPaths={expandedAll()}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={onCtx}
         onRunTask={() => {}}
@@ -200,6 +209,7 @@ describe("ProjectTree", () => {
         root={fixture}
         activeSelection={null}
         expandedPaths={expandedAll()}
+        containerFilter={[]}
         onSelect={() => {}}
         onContextMenu={onCtx}
         onRunTask={() => {}}

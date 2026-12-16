@@ -60,25 +60,25 @@ describe("Tab isolation", () => {
     const id2 = store.addTab("/path/b", MOCK_TREE);
 
     store.switchTab(id1);
-    store.setActiveSelection(id1, [0, 1]);
-    store.setExpandedPaths(id1, new Set([JSON.stringify([0])]));
+    store.setActiveSelection(id1, "action-plan/round-2");
+    store.setExpandedPaths(id1, new Set(["action-plan"]));
 
     store.switchTab(id2);
-    store.setActiveSelection(id2, [2, 0]);
-    store.setExpandedPaths(id2, new Set([JSON.stringify([1]), JSON.stringify([2])]));
+    store.setActiveSelection(id2, "design/01-ui-ux.md");
+    store.setExpandedPaths(id2, new Set(["actors", "design"]));
 
     // Tab 1 state
     store.switchTab(id1);
-    expect(store.activeTab!.activeSelection).toEqual([0, 1]);
-    expect(store.activeTab!.expandedPaths.has(JSON.stringify([0]))).toBe(true);
-    expect(store.activeTab!.expandedPaths.has(JSON.stringify([1]))).toBe(false);
+    expect(store.activeTab!.activeSelection).toEqual("action-plan/round-2");
+    expect(store.activeTab!.expandedPaths.has("action-plan")).toBe(true);
+    expect(store.activeTab!.expandedPaths.has("actors")).toBe(false);
 
     // Tab 2 state
     store.switchTab(id2);
-    expect(store.activeTab!.activeSelection).toEqual([2, 0]);
-    expect(store.activeTab!.expandedPaths.has(JSON.stringify([0]))).toBe(false);
-    expect(store.activeTab!.expandedPaths.has(JSON.stringify([1]))).toBe(true);
-    expect(store.activeTab!.expandedPaths.has(JSON.stringify([2]))).toBe(true);
+    expect(store.activeTab!.activeSelection).toEqual("design/01-ui-ux.md");
+    expect(store.activeTab!.expandedPaths.has("action-plan")).toBe(false);
+    expect(store.activeTab!.expandedPaths.has("actors")).toBe(true);
+    expect(store.activeTab!.expandedPaths.has("design")).toBe(true);
   });
 
   it("closing a tab removes it from the store", () => {
