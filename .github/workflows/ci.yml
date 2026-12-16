@@ -6,6 +6,7 @@ on:
     tags: ['v*']
   pull_request:
     branches: [master]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -140,8 +141,7 @@ jobs:
 
   deploy-website:
     name: Deploy Website
-    if: github.ref_type == 'tag'
-    needs: github-release
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
