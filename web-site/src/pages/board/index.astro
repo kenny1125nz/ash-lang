@@ -1,26 +1,24 @@
 ---
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { marked } from 'marked';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import DirectorCard from '../../components/DirectorCard.astro';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const directorsDir = path.resolve(__dirname, '../../../../../ashco/board/directors');
+import marcusRaw from '../../board-data/directors/marcus-thorne.md?raw';
+import priyaRaw from '../../board-data/directors/priya-nair.md?raw';
+import sarahRaw from '../../board-data/directors/sarah-chen.md?raw';
+import jamesRaw from '../../board-data/directors/james-okonkwo.md?raw';
+import elenaRaw from '../../board-data/directors/elena-vasquez.md?raw';
 
 interface DirectorMeta {
-  file: string;
+  raw: string;
   initials: string;
   color: string;
 }
 
 const directorMeta: DirectorMeta[] = [
-  { file: 'marcus-thorne.md', initials: 'MT', color: '#10a08a' },
-  { file: 'priya-nair.md', initials: 'PN', color: '#4d8cf5' },
-  { file: 'sarah-chen.md', initials: 'SC', color: '#c4890e' },
-  { file: 'james-okonkwo.md', initials: 'JO', color: '#e0554a' },
-  { file: 'elena-vasquez.md', initials: 'EV', color: '#8b5cf6' },
+  { raw: marcusRaw, initials: 'MT', color: '#10a08a' },
+  { raw: priyaRaw, initials: 'PN', color: '#4d8cf5' },
+  { raw: sarahRaw, initials: 'SC', color: '#c4890e' },
+  { raw: jamesRaw, initials: 'JO', color: '#e0554a' },
+  { raw: elenaRaw, initials: 'EV', color: '#8b5cf6' },
 ];
 
 function extractSection(text: string, heading: string): string {
@@ -29,8 +27,7 @@ function extractSection(text: string, heading: string): string {
   return match ? match[1].trim() : '';
 }
 
-const directors = directorMeta.map(({ file, initials, color }) => {
-  const raw = fs.readFileSync(path.join(directorsDir, file), 'utf-8');
+const directors = directorMeta.map(({ raw, initials, color }) => {
   const lines = raw.split('\n');
 
   const headingLine = lines[0].replace(/^#\s*/, '');
