@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "Ash CLI — a small typed language for composing code, tasks and flows under contracts",
   "bin": {
-    "ash": "./ash.js"
+    "ash": "ash.js"
   },
   "scripts": {
     "postinstall": "node postinstall.js"
@@ -14,6 +14,9 @@
     "postinstall.js",
     "README.md"
   ],
-  "repository": "kenny1125nz/ash-lang",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kenny1125nz/ash-lang.git"
+  },
   "license": "AGPL-3.0"
 }
