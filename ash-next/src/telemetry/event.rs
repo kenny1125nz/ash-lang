@@ -1,5 +1,3 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use serde_json::Value;
 
 use super::context::SpanContext;
@@ -42,12 +40,23 @@ pub struct TelemetryEvent {
     pub payload: Value,
 }
 
+fn now_unix_ms() -> u128 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now() as u128
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    }
+}
+
 impl TelemetryEvent {
     pub fn new(ctx: SpanContext, kind: EventKind, payload: Value) -> Self {
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
+        let timestamp = now_unix_ms();
         Self {
             ctx,
             timestamp,

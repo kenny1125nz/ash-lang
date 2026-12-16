@@ -15,7 +15,25 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+fn monotonic_ms() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::sync::OnceLock;
+        use std::time::Instant;
+        static START: OnceLock<Instant> = OnceLock::new();
+        START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+    }
+}
+
+fn elapsed_ms(start: f64) -> u64 {
+    (monotonic_ms() - start).max(0.0) as u64
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Value {
@@ -357,7 +375,7 @@ fn run_with_options(
     runtime.abort_after = abort_after;
     runtime.telemetry_root = SpanContext::root();
     runtime.emit_event("run_start", serde_json::json!({"flow": "main"}));
-    let telemetry_start = Instant::now();
+    let telemetry_start = monotonic_ms();
     runtime.emit_telemetry(
         runtime.telemetry_root.clone(),
         EventKind::SessionStart,
@@ -378,7 +396,7 @@ fn run_with_options(
             }),
         );
     }
-    let duration_ms = telemetry_start.elapsed().as_millis() as u64;
+    let duration_ms = elapsed_ms(telemetry_start);
     let ok = result.is_ok();
     runtime.emit_telemetry(
         runtime.telemetry_root.clone(),
@@ -711,9 +729,9 @@ impl Runtime {
             EventKind::CommandExec,
             serde_json::json!({"cmd": command, "phase": "start"}),
         );
-        let started = Instant::now();
+        let started = monotonic_ms();
         let shell_result = run_shell_timed(&command, timeout);
-        let duration_ms = started.elapsed().as_millis() as u64;
+        let duration_ms = elapsed_ms(started);
         let (stdout, stderr, success, timed_out) = match shell_result {
             Ok(values) => values,
             Err(reason) => {
@@ -910,9 +928,9 @@ impl Runtime {
             }
         }
         self.emit_telemetry(ctx.clone(), EventKind::AgentCall, call_payload);
-        let started = Instant::now();
+        let started = monotonic_ms();
         let result = self.exec_task_prompt(unit, &agent_name, &prompt);
-        let duration_ms = started.elapsed().as_millis() as u64;
+        let duration_ms = elapsed_ms(started);
         match &result {
             Ok(value) => {
                 let rendered = render_value(value);
@@ -1584,7 +1602,7 @@ impl Runtime {
                     }
                 }
                 self.emit_telemetry(ctx.clone(), EventKind::AgentCall, call_payload);
-                let started = Instant::now();
+                let started = monotonic_ms();
                 let outcome: Result<Value, Failure> = if agent_name == "echo" {
                     Ok(match result {
                         None | Some(Type::Nothing) => Value::Nothing,
@@ -1605,7 +1623,7 @@ impl Runtime {
                         format!("agent `{agent_name}` execution is not implemented"),
                     ))
                 };
-                let duration_ms = started.elapsed().as_millis() as u64;
+                let duration_ms = elapsed_ms(started);
                 match &outcome {
                     Ok(value) => {
                         let rendered = render_value(value);
@@ -1659,9 +1677,9 @@ impl Runtime {
                     EventKind::CommandExec,
                     serde_json::json!({"cmd": rendered, "phase": "start"}),
                 );
-                let started = Instant::now();
+                let started = monotonic_ms();
                 let shell_result = run_shell_timed(&rendered, None);
-                let duration_ms = started.elapsed().as_millis() as u64;
+                let duration_ms = elapsed_ms(started);
                 let (stdout, stderr, success, timed_out) = match shell_result {
                     Ok(values) => values,
                     Err(reason) => {
@@ -2109,7 +2127,7 @@ fn run_command_timed(
         buffer
     });
 
-    let start = Instant::now();
+    let start = monotonic_ms();
     let mut timed_out = false;
     let status = loop {
         match child
@@ -2119,7 +2137,7 @@ fn run_command_timed(
             Some(status) => break status,
             None => {
                 if let Some(limit) = timeout {
-                    if start.elapsed() >= limit {
+                    if elapsed_ms(start) >= limit.as_millis() as u64 {
                         timed_out = true;
                         let _ = child.kill();
                         let status = child
