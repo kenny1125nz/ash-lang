@@ -102,6 +102,10 @@ Failure:
 | `E_FAILED_BINDING_SCOPE` | Failed binding read inside its own failure handler |
 | `E_NEXT_IN_COLLECT` | `next` in a collecting `for each` loop |
 | `E_TASK_MISSING_INSTRUCT` | Task declaration has no `instruct` clause |
+| `E_UNKNOWN_LLM` | `ask ... with <llm>` does not resolve to an `llm` declaration |
+| `E_ASK_MISSING_LLM` | `ask` expression has no `with <llm>` reference |
+| `E_LLM_MISSING_PROVIDER` | `llm` declaration has no valid `provider` clause |
+| `E_LLM_NOT_CALLABLE` | `llm` name used as a unit call |
 
 ## Corpus validation
 

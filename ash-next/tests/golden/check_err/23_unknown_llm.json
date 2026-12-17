@@ -1,0 +1,7 @@
+{
+  "phase": "check",
+  "expect": "error",
+  "diagnostics": [
+    { "code": "E_UNKNOWN_LLM", "line": 2 }
+  ]
+}

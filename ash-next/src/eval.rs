@@ -450,6 +450,8 @@ struct Runtime {
     base: Option<PathBuf>,
     units: HashMap<String, UnitDecl>,
     agents: HashMap<String, AgentDecl>,
+    llms: HashMap<String, LlmDecl>,
+    dotenv: crate::llm::DotEnv,
     rt_types: HashMap<String, Type>,
     inputs: HashMap<String, Value>,
     stdout: Vec<String>,
@@ -477,6 +479,11 @@ impl Runtime {
         for agent in &file.agents {
             agents.insert(agent.name.clone(), agent.clone());
         }
+        let mut llms = HashMap::new();
+        for llm in &file.llms {
+            llms.insert(llm.name.clone(), llm.clone());
+        }
+        let dotenv = crate::llm::DotEnv::load(base.as_deref());
         let mut rt_types = HashMap::new();
         for decl in &file.types {
             match decl {
@@ -497,6 +504,8 @@ impl Runtime {
             base,
             units,
             agents,
+            llms,
+            dotenv,
             rt_types,
             inputs: HashMap::new(),
             stdout: Vec::new(),
@@ -1668,6 +1677,13 @@ impl Runtime {
                 }
                 outcome
             }
+            ExprKind::Ask {
+                prompt,
+                llm,
+                model,
+                think,
+                result,
+            } => self.eval_ask(prompt, llm, model.as_deref(), think.as_deref(), result, env, unit_name),
             ExprKind::InlineRun { command, result } => {
                 let rendered = self.render_template(command, env, unit_name, true)?;
                 let capture = self.telemetry.capture_payload();
@@ -1754,6 +1770,160 @@ impl Runtime {
                 self.parse_output(result.as_ref(), &stdout, unit_name)
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn eval_ask(
+        &mut self,
+        prompt: &Prompt,
+        llm: &Option<String>,
+        model_override: Option<&str>,
+        think_override: Option<&str>,
+        result: &Option<Type>,
+        env: &ValEnv,
+        unit_name: &str,
+    ) -> Result<Value, Failure> {
+        let prompt_text = match prompt {
+            Prompt::Text(template) => {
+                self.render_template(template, env, unit_name, false)?
+            }
+            Prompt::File(path) => {
+                let full = match &self.base {
+                    Some(base) => base.join(path),
+                    None => PathBuf::from(path),
+                };
+                fs::read_to_string(&full).map_err(|err| {
+                    Failure::failed(
+                        unit_name,
+                        "ask",
+                        format!("failed to read prompt `{}`: {err}", full.display()),
+                    )
+                })?
+            }
+        };
+        let Some(llm_name) = llm.clone() else {
+            return Err(Failure::failed(
+                unit_name,
+                "ask",
+                "`ask` requires `with <llm>`",
+            ));
+        };
+        let Some(decl) = self.llms.get(&llm_name).cloned() else {
+            return Err(Failure::failed(
+                unit_name,
+                "ask",
+                format!("unknown llm `{llm_name}`"),
+            ));
+        };
+        let config = match crate::llm::resolve_llm(
+            &decl,
+            model_override,
+            think_override,
+            &self.dotenv,
+        ) {
+            Ok(config) => config,
+            Err(err) => {
+                let failure = Failure {
+                    kind: err.kind.to_string(),
+                    unit: unit_name.to_string(),
+                    step: "ask".to_string(),
+                    reason: err.reason,
+                };
+                self.emit_telemetry(
+                    self.child_span(),
+                    EventKind::Error,
+                    serde_json::json!({
+                        "unit": unit_name,
+                        "llm": llm_name,
+                        "kind": failure.kind,
+                        "reason": failure.reason,
+                    }),
+                );
+                return Err(failure);
+            }
+        };
+        let capture = self.telemetry.capture_payload();
+        let ctx = self.child_span();
+        let mut call_payload = serde_json::json!({
+            "llm": llm_name,
+            "provider": config.provider,
+            "model": config.model,
+            "think": config.think.clone().unwrap_or_default(),
+            "request_len": prompt_text.len(),
+        });
+        if capture {
+            if let Some(obj) = call_payload.as_object_mut() {
+                obj.insert(
+                    "request".to_string(),
+                    serde_json::Value::String(prompt_text.clone()),
+                );
+            }
+        }
+        self.emit_telemetry(ctx.clone(), EventKind::AgentCall, call_payload);
+        let started = monotonic_ms();
+        let completion = crate::llm::complete(&config, &prompt_text);
+        let outcome: Result<Value, Failure> = match completion {
+            Ok(text) => {
+                if result.is_none() {
+                    Ok(Value::Text(text))
+                } else {
+                    self.parse_output(result.as_ref(), &text, unit_name)
+                }
+            }
+            Err(err) => Err(Failure {
+                kind: err.kind.to_string(),
+                unit: unit_name.to_string(),
+                step: "ask".to_string(),
+                reason: err.reason,
+            }),
+        };
+        let duration_ms = elapsed_ms(started);
+        match &outcome {
+            Ok(value) => {
+                let rendered = render_value(value);
+                let mut response_payload = serde_json::json!({
+                    "llm": llm_name,
+                    "provider": config.provider,
+                    "model": config.model,
+                    "think": config.think.clone().unwrap_or_default(),
+                    "duration_ms": duration_ms,
+                    "ok": true,
+                    "result_len": rendered.len(),
+                });
+                if capture {
+                    if let Some(obj) = response_payload.as_object_mut() {
+                        obj.insert("result".to_string(), serde_json::Value::String(rendered));
+                    }
+                }
+                self.emit_telemetry(ctx, EventKind::AgentResponse, response_payload);
+            }
+            Err(failure) => {
+                self.emit_telemetry(
+                    ctx.clone(),
+                    EventKind::AgentResponse,
+                    serde_json::json!({
+                        "llm": llm_name,
+                        "provider": config.provider,
+                        "model": config.model,
+                        "think": config.think.clone().unwrap_or_default(),
+                        "duration_ms": duration_ms,
+                        "ok": false,
+                    }),
+                );
+                self.emit_telemetry(
+                    ctx,
+                    EventKind::Error,
+                    serde_json::json!({
+                        "unit": unit_name,
+                        "llm": llm_name,
+                        "provider": config.provider,
+                        "kind": failure.kind,
+                        "reason": failure.reason,
+                    }),
+                );
+            }
+        }
+        outcome
     }
 
     fn eval_cond(
@@ -2437,6 +2607,10 @@ fn format_expr(expr: &Expr) -> String {
         ExprKind::InlineDo { prompt, .. } => match prompt {
             Prompt::Text(template) => format!("do \"{}\"", template.raw_display()),
             Prompt::File(path) => format!("do @{path}"),
+        },
+        ExprKind::Ask { prompt, .. } => match prompt {
+            Prompt::Text(template) => format!("ask \"{}\"", template.raw_display()),
+            Prompt::File(path) => format!("ask @{path}"),
         },
         ExprKind::InlineRun { command, .. } => format!("run \"{}\"", command.raw_display()),
     }

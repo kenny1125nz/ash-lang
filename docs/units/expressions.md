@@ -42,9 +42,10 @@ print "plan: {plan.module} ({plan.tier})"
 ```ash
 style = do "Does {repo} still use class components?" with echo -> bool
 sha = run "git rev-parse HEAD" -> text
+answer = ask "Summarize {repo}" with fast model "gpt-5-mini" think "low" -> text
 ```
 
-`do` is an inline task and `run` is an inline code step. Both accept `-> T`; without it the result is `nothing`. `do` also accepts `with <agent>`, `model "<name>"` and `think "<effort>"`.
+`do` is an inline task, `run` is an inline code step, and `ask` is a stateless direct LLM request. `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text` and requires `with <llm>`, where the declaration looks up connection settings from `<PREFIX>_*` environment variables or `.env`.
 
 ### Conditions
 

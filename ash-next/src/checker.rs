@@ -124,6 +124,7 @@ fn empty_file() -> File {
         types: Vec::new(),
         interfaces: Vec::new(),
         agents: Vec::new(),
+        llms: Vec::new(),
         units: Vec::new(),
         main_stmts: Vec::new(),
     }
@@ -160,6 +161,11 @@ fn load_one(
         .agents
         .iter()
         .map(|agent| agent.name.clone())
+        .collect();
+    let mut llm_names: HashSet<String> = file
+        .llms
+        .iter()
+        .map(|llm| llm.name.clone())
         .collect();
     let mut unit_names: HashSet<String> = file
         .units
@@ -205,10 +211,20 @@ fn load_one(
             }
         }
         for agent in &imported.agents {
-            if !agent_names.insert(agent.name.clone()) {
+            if !agent_names.insert(agent.name.clone()) || llm_names.contains(&agent.name) {
                 diags.push(Diagnostic::new(
                     "E_DUPLICATE_DECLARATION",
                     format!("duplicate agent declaration `{}`", agent.name),
+                    use_decl.line,
+                    1,
+                ));
+            }
+        }
+        for llm in &imported.llms {
+            if !llm_names.insert(llm.name.clone()) || agent_names.contains(&llm.name) {
+                diags.push(Diagnostic::new(
+                    "E_DUPLICATE_DECLARATION",
+                    format!("duplicate llm declaration `{}`", llm.name),
                     use_decl.line,
                     1,
                 ));
@@ -227,6 +243,7 @@ fn load_one(
         file.types.extend(imported.types);
         file.interfaces.extend(imported.interfaces);
         file.agents.extend(imported.agents);
+        file.llms.extend(imported.llms);
         file.units.extend(imported.units);
     }
 
@@ -306,6 +323,7 @@ struct Checker {
     diags: Vec<Diagnostic>,
     type_defs: HashMap<String, TypeDef>,
     agents: HashSet<String>,
+    llms: HashSet<String>,
     unit_sigs: HashMap<String, UnitSig>,
     like_cache: HashMap<String, Ty>,
 }
@@ -336,6 +354,11 @@ impl Checker {
             agents.insert(agent.name.clone());
         }
 
+        let mut llms = HashSet::new();
+        for llm in &file.llms {
+            llms.insert(llm.name.clone());
+        }
+
         let mut unit_sigs = HashMap::new();
         for unit in &file.units {
             unit_sigs.insert(
@@ -358,6 +381,7 @@ impl Checker {
             diags: Vec::new(),
             type_defs,
             agents,
+            llms,
             unit_sigs,
             like_cache: HashMap::new(),
         }
@@ -371,6 +395,7 @@ impl Checker {
     fn run(&mut self) {
         self.check_duplicate_declarations();
         self.validate_agents();
+        self.validate_llms();
         self.validate_type_decls();
         self.check_inputs();
         self.check_units();
@@ -428,6 +453,38 @@ impl Checker {
                     "E_DUPLICATE_DECLARATION",
                     line,
                     format!("duplicate agent declaration `{name}`"),
+                );
+            }
+        }
+
+        let mut seen_llms = HashSet::new();
+        let llms: Vec<(String, usize)> = self
+            .file
+            .llms
+            .iter()
+            .map(|l| (l.name.clone(), l.line))
+            .collect();
+        for (name, line) in llms {
+            if !seen_llms.insert(name.clone()) || seen_agents.contains(&name) {
+                self.emit(
+                    "E_DUPLICATE_DECLARATION",
+                    line,
+                    format!("duplicate llm declaration `{name}`"),
+                );
+            }
+        }
+    }
+
+    fn validate_llms(&mut self) {
+        let llms = self.file.llms.clone();
+        for llm in llms {
+            if llm.provider.trim().is_empty()
+                || !llm.provider.chars().any(|ch| ch.is_ascii_alphanumeric())
+            {
+                self.emit(
+                    "E_LLM_MISSING_PROVIDER",
+                    llm.line,
+                    format!("llm `{}` requires a valid `provider` clause", llm.name),
                 );
             }
         }
@@ -1026,6 +1083,13 @@ impl Checker {
                         format!("agent `{name}` cannot be called as a unit"),
                     );
                     Ty::Unknown
+                } else if self.llms.contains(name) {
+                    self.emit(
+                        "E_LLM_NOT_CALLABLE",
+                        expr.line,
+                        format!("llm `{name}` cannot be called as a unit"),
+                    );
+                    Ty::Unknown
                 } else if let Some(sig) = self.unit_sigs.get(name).cloned() {
                     for (index, arg) in args.iter().enumerate() {
                         let param_ast = match &arg.name {
@@ -1076,6 +1140,41 @@ impl Checker {
                         self.resolve_ty(ty)
                     }
                     None => Ty::Nothing,
+                }
+            }
+            ExprKind::Ask {
+                prompt,
+                llm,
+                result,
+                ..
+            } => {
+                if let Prompt::Text(template) = prompt {
+                    self.check_template(template, env);
+                }
+                match llm {
+                    Some(name) => {
+                        if !self.llms.contains(name) {
+                            self.emit(
+                                "E_UNKNOWN_LLM",
+                                expr.line,
+                                format!("unknown llm `{name}`"),
+                            );
+                        }
+                    }
+                    None => {
+                        self.emit(
+                            "E_ASK_MISSING_LLM",
+                            expr.line,
+                            "`ask` requires `with <llm>`",
+                        );
+                    }
+                }
+                match result {
+                    Some(ty) => {
+                        self.validate_type_ast(ty, expr.line);
+                        self.resolve_ty(ty)
+                    }
+                    None => Ty::Text,
                 }
             }
             ExprKind::InlineRun { command, result } => {
@@ -1431,9 +1530,10 @@ fn cond_disallowed_line(cond: &Cond) -> Option<usize> {
 
 fn expr_disallowed_line(expr: &Expr) -> Option<usize> {
     match &expr.kind {
-        ExprKind::InlineDo { .. } | ExprKind::InlineRun { .. } | ExprKind::Call { .. } => {
-            Some(expr.line)
-        }
+        ExprKind::InlineDo { .. }
+        | ExprKind::Ask { .. }
+        | ExprKind::InlineRun { .. }
+        | ExprKind::Call { .. } => Some(expr.line),
         ExprKind::Field(base, _) => expr_disallowed_line(base),
         ExprKind::List(items) => items.iter().find_map(expr_disallowed_line),
         ExprKind::Record(fields) => fields
@@ -1482,6 +1582,10 @@ fn infer_expr_hint(checker: &mut Checker, expr: &Expr, env: &Env) -> Ty {
         ExprKind::InlineDo { result, .. } | ExprKind::InlineRun { result, .. } => match result {
             Some(ty) => checker.resolve_ty(ty),
             None => Ty::Nothing,
+        },
+        ExprKind::Ask { result, .. } => match result {
+            Some(ty) => checker.resolve_ty(ty),
+            None => Ty::Text,
         },
         ExprKind::List(items) => {
             let elem = items

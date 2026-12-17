@@ -1,6 +1,6 @@
 [package]
 name = "ash-next"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 autobins = false
 default-run = "ash"
@@ -14,6 +14,9 @@ tungstenite = "0.24"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2", features = ["js"] }
 js-sys = "0.3"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [[bin]]
 name = "ash"

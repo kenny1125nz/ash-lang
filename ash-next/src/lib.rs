@@ -8,6 +8,7 @@ pub mod checker;
 pub mod diag;
 pub mod eval;
 pub mod graph;
+mod llm;
 pub mod lexer;
 pub mod parser;
 pub mod telemetry;

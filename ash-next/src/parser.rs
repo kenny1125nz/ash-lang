@@ -121,6 +121,21 @@ impl Parser {
         }
     }
 
+    fn take_string_or_ident(&mut self) -> PResult<String> {
+        let token = self.peek().clone();
+        match token.kind {
+            TokenKind::String(value) => {
+                self.advance();
+                Ok(value)
+            }
+            TokenKind::Ident(value) => {
+                self.advance();
+                Ok(value)
+            }
+            _ => self.error("expected string or name"),
+        }
+    }
+
     fn parse_file(&mut self) -> PResult<File> {
         let mut file = File {
             uses: Vec::new(),
@@ -128,6 +143,7 @@ impl Parser {
             types: Vec::new(),
             interfaces: Vec::new(),
             agents: Vec::new(),
+            llms: Vec::new(),
             units: Vec::new(),
             main_stmts: Vec::new(),
         };
@@ -145,6 +161,8 @@ impl Parser {
                 file.interfaces.push(self.parse_interface()?);
             } else if self.at_kw("agent") {
                 file.agents.push(self.parse_agent()?);
+            } else if self.at_kw("llm") {
+                file.llms.push(self.parse_llm()?);
             } else if self.at_kw("code") || self.at_kw("task") || self.at_kw("flow") {
                 file.units.push(self.parse_unit()?);
             } else {
@@ -383,6 +401,45 @@ impl Parser {
         Ok(AgentDecl {
             name,
             clauses,
+            line,
+        })
+    }
+
+    fn parse_llm(&mut self) -> PResult<LlmDecl> {
+        let line = self.peek().line;
+        self.expect_kw("llm")?;
+        let (name, _) = self.take_name()?;
+        self.expect_kind(TokenKind::LBrace, "`{`")?;
+        let mut provider: Option<String> = None;
+        let mut model = None;
+        let mut think = None;
+        while !self.at_kind(&TokenKind::RBrace) && !self.at_eof() {
+            let (kw, kw_line) = self.take_name()?;
+            match kw.as_str() {
+                "provider" => {
+                    provider = Some(self.take_string_or_ident()?);
+                }
+                "model" => {
+                    model = Some(self.take_string_raw()?);
+                }
+                "think" => {
+                    think = Some(self.take_string_raw()?);
+                }
+                _ => {
+                    return Err(Diagnostic::parse(
+                        kw_line,
+                        self.peek().column,
+                        format!("unexpected llm clause `{kw}`"),
+                    ))
+                }
+            }
+        }
+        self.expect_kind(TokenKind::RBrace, "`}`")?;
+        Ok(LlmDecl {
+            name,
+            provider: provider.unwrap_or_default(),
+            model,
+            think,
             line,
         })
     }
@@ -1108,6 +1165,7 @@ impl Parser {
                     ExprKind::Bool(false)
                 }
                 "do" => self.parse_inline_do()?,
+                "ask" => self.parse_inline_ask()?,
                 "run" => self.parse_inline_run()?,
                 _ => {
                     self.advance();
@@ -1240,6 +1298,50 @@ impl Parser {
         Ok(ExprKind::InlineDo {
             prompt,
             with,
+            model,
+            think,
+            result,
+        })
+    }
+
+    fn parse_inline_ask(&mut self) -> PResult<ExprKind> {
+        self.expect_kw("ask")?;
+        let token = self.peek().clone();
+        let prompt = match token.kind {
+            TokenKind::String(raw) => {
+                self.advance();
+                Prompt::Text(self.parse_template(&raw, token.line)?)
+            }
+            TokenKind::Fileref(path) => {
+                self.advance();
+                Prompt::File(path)
+            }
+            _ => return self.error("expected string or file reference after `ask`"),
+        };
+
+        let mut llm = None;
+        let mut model = None;
+        let mut think = None;
+        loop {
+            if self.eat_kw("with") {
+                llm = Some(self.take_name()?.0);
+            } else if self.eat_kw("model") {
+                model = Some(self.take_string_raw()?);
+            } else if self.eat_kw("think") {
+                think = Some(self.take_string_raw()?);
+            } else {
+                break;
+            }
+        }
+
+        let result = if self.eat_kind(&TokenKind::Arrow) {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        Ok(ExprKind::Ask {
+            prompt,
+            llm,
             model,
             think,
             result,

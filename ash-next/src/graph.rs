@@ -333,6 +333,10 @@ fn collect_expr_calls(expr: &Expr, out: &mut Vec<String>) {
         ExprKind::InlineDo {
             prompt: Prompt::Text(template),
             ..
+        }
+        | ExprKind::Ask {
+            prompt: Prompt::Text(template),
+            ..
         } => collect_template_calls(template, out),
         ExprKind::InlineRun { command, .. } => collect_template_calls(command, out),
         _ => {}

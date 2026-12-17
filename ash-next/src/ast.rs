@@ -5,6 +5,7 @@ pub struct File {
     pub types: Vec<TypeDecl>,
     pub interfaces: Vec<InterfaceDecl>,
     pub agents: Vec<AgentDecl>,
+    pub llms: Vec<LlmDecl>,
     pub units: Vec<UnitDecl>,
     pub main_stmts: Vec<Stmt>,
 }
@@ -86,6 +87,15 @@ pub enum AgentClause {
     Args(Vec<String>),
     Model(String),
     Think(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LlmDecl {
+    pub name: String,
+    pub provider: String,
+    pub model: Option<String>,
+    pub think: Option<String>,
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,6 +298,7 @@ fn format_expr(expr: &Expr) -> String {
         ExprKind::Field(base, field) => format!("{}.{}", format_expr(base), field),
         ExprKind::Call { name, .. } => format!("{name}(...)"),
         ExprKind::InlineDo { .. } => "do ...".to_string(),
+        ExprKind::Ask { .. } => "ask ...".to_string(),
         ExprKind::InlineRun { .. } => "run ...".to_string(),
         ExprKind::Record(_) => "{...}".to_string(),
         ExprKind::List(_) => "[...]".to_string(),
@@ -316,6 +327,13 @@ pub enum ExprKind {
     InlineDo {
         prompt: Prompt,
         with: Option<String>,
+        model: Option<String>,
+        think: Option<String>,
+        result: Option<Type>,
+    },
+    Ask {
+        prompt: Prompt,
+        llm: Option<String>,
         model: Option<String>,
         think: Option<String>,
         result: Option<Type>,

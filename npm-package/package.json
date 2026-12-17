@@ -1,6 +1,6 @@
 {
   "name": "@ash-lang/cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Ash CLI — a small typed language for composing code, tasks and flows under contracts",
   "bin": {
     "ash": "ash.js"

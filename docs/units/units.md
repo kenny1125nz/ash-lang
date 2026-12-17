@@ -91,9 +91,11 @@ do @prompts/review.md
 do "Update package.json for {app}. Edit files only." with opencode
 verdict = do "Does {repo} still use class components?" with echo -> bool
 sha = run "git rev-parse HEAD" -> text
+summary = ask "Summarize {repo}" with fast model "gpt-5-mini" think "low" -> text
 ```
 
-- `do` is an inline task unit and `run` is an inline code unit.
-- Both accept `-> T`; without it the result is `nothing`.
+- `do` is an inline task unit, `run` is an inline code unit, and `ask` is a stateless one-shot LLM request.
+- `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text`.
 - `do` also accepts `with <agent>`, `model "<name>"` and `think "<effort>"`. It defaults to the `echo` agent when `with` is omitted.
+- `ask` requires `with <llm>` and accepts optional `model` and `think` overrides. Connection preferences come from `<PREFIX>_BASE_URL`, `<PREFIX>_API_KEY`, optional `<PREFIX>_MODEL`/`<PREFIX>_API` environment variables or `.env` files.
 - Inline steps have no retry or fallback, but their call sites can use `on failure`.

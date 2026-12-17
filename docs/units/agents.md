@@ -55,3 +55,28 @@ When `with` is omitted on a task or inline `do`, the built-in `echo` agent is us
 ### Seeing the agent list
 
 The [Supported Agents](supported-agents.md) page lists common CLI agent declarations.
+
+## LLM blocks and `ask`
+
+For direct one-shot model calls that do not need a CLI coding agent, declare an `llm` block and use an `ask` expression:
+
+```ash
+llm fast {
+  provider "openai"
+  model "gpt-5-mini"    # optional default override
+  think "low"           # optional reasoning effort
+}
+
+flow main(repo: text) -> bool {
+  answer = ask "Does {repo} still use class components?" with fast -> bool
+  return answer
+}
+
+draft = ask @prompts/review.md with fast model "gpt-5" think "low" -> Review
+```
+
+- `provider` is a lookup key for connection preferences, not a hardcoded adapter. Provider `openai` uses the `OPENAI_` prefix; `my-openai` becomes `MY_OPENAI_`.
+- Put connection settings in the process environment or a `.env` file in the script directory (then the current directory): `<PREFIX>_BASE_URL` (or `<PREFIX>_URL`), `<PREFIX>_API_KEY`, optional `<PREFIX>_MODEL`, and optional `<PREFIX>_API` (`openai-compatible` by default; `openai` and `anthropic` are also supported).
+- Model precedence is `ask model` > `llm` block `model` > `<PREFIX>_MODEL`. `think` precedence is `ask think` > `llm` block `think`; it is never read from the environment.
+- `ask` is stateless and does not read or modify repository files. It defaults to `text` when `-> T` is omitted. An unknown or missing `with <llm>` is a static error.
+- `llm` names are separate from `agent` and unit names; colliding declarations are rejected. `llm` names cannot be called as units.
