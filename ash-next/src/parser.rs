@@ -1362,71 +1362,76 @@ impl Parser {
     }
 
     fn parse_template(&mut self, raw: &str, line: usize) -> PResult<Template> {
-        let chars: Vec<char> = raw.chars().collect();
-        let len = chars.len();
-        let mut parts = Vec::new();
-        let mut text = String::new();
-        let mut i = 0;
-
-        while i < len {
-            let ch = chars[i];
-            if ch == '{' && i + 1 < len && chars[i + 1] == '{' {
-                text.push('{');
-                i += 2;
-                continue;
-            }
-            if ch == '{' {
-                let mut depth = 1usize;
-                let mut j = i + 1;
-                let mut in_string = false;
-                let mut escaped = false;
-                while j < len && depth > 0 {
-                    let c = chars[j];
-                    if in_string {
-                        if escaped {
-                            escaped = false;
-                        } else if c == '\\' {
-                            escaped = true;
-                        } else if c == '"' {
-                            in_string = false;
-                        }
-                    } else if c == '"' {
-                        in_string = true;
-                    } else if c == '{' {
-                        depth += 1;
-                    } else if c == '}' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    j += 1;
-                }
-                if depth != 0 {
-                    return Err(Diagnostic::parse(
-                        line,
-                        1,
-                        "unterminated interpolation in string",
-                    ));
-                }
-                if !text.is_empty() {
-                    parts.push(TemplatePart::Text(std::mem::take(&mut text)));
-                }
-                let inner: String = chars[i + 1..j].iter().collect();
-                let expr = parse_expr_fragment(&inner, line)?;
-                parts.push(TemplatePart::Expr(expr));
-                i = j + 1;
-            } else {
-                text.push(ch);
-                i += 1;
-            }
-        }
-        if !text.is_empty() || parts.is_empty() {
-            parts.push(TemplatePart::Text(text));
-        }
-        Ok(Template { parts })
+        parse_template_str(raw, line)
     }
 }
+
+pub(crate) fn parse_template_str(raw: &str, line: usize) -> PResult<Template> {
+    let chars: Vec<char> = raw.chars().collect();
+    let len = chars.len();
+    let mut parts = Vec::new();
+    let mut text = String::new();
+    let mut i = 0;
+
+    while i < len {
+        let ch = chars[i];
+        if ch == '{' && i + 1 < len && chars[i + 1] == '{' {
+            text.push('{');
+            i += 2;
+            continue;
+        }
+        if ch == '{' {
+            let mut depth = 1usize;
+            let mut j = i + 1;
+            let mut in_string = false;
+            let mut escaped = false;
+            while j < len && depth > 0 {
+                let c = chars[j];
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        in_string = false;
+                    }
+                } else if c == '"' {
+                    in_string = true;
+                } else if c == '{' {
+                    depth += 1;
+                } else if c == '}' {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                j += 1;
+            }
+            if depth != 0 {
+                return Err(Diagnostic::parse(
+                    line,
+                    1,
+                    "unterminated interpolation in string",
+                ));
+            }
+            if !text.is_empty() {
+                parts.push(TemplatePart::Text(std::mem::take(&mut text)));
+            }
+            let inner: String = chars[i + 1..j].iter().collect();
+            let expr = parse_expr_fragment(&inner, line)?;
+            parts.push(TemplatePart::Expr(expr));
+            i = j + 1;
+        } else {
+            text.push(ch);
+            i += 1;
+        }
+    }
+    if !text.is_empty() || parts.is_empty() {
+        parts.push(TemplatePart::Text(text));
+    }
+    Ok(Template { parts })
+}
+
 
 fn parse_expr_fragment(source: &str, line: usize) -> PResult<Expr> {
     let tokens = Lexer::new(source).lex()?;

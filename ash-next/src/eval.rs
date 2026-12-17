@@ -871,47 +871,45 @@ impl Runtime {
                 self.render_template(template, env, &unit.name, false)?
             }
             Some(Instruct::File(path)) => {
-                let full = match &self.base {
-                    Some(base) => base.join(path),
-                    None => PathBuf::from(path),
-                };
-                fs::read_to_string(&full).map_err(|err| {
-                    Failure::failed(
-                        &unit.name,
-                        &unit.name,
-                        format!("failed to read prompt `{}`: {err}", full.display()),
-                    )
-                })?
+                let (_, rendered) =
+                    self.render_prompt_file(path, env, &unit.name, &unit.name, false)?;
+                rendered
             }
             None => String::new(),
         };
 
         if let Some(feedback_text) = feedback {
             prompt.push_str("\n\nRetry feedback:\n");
+            let mut retry_env = env.clone();
+            retry_env.bind(
+                "feedback".to_string(),
+                Value::Text(feedback_text.to_string()),
+            );
             let feedback_file = unit
                 .retry
                 .as_ref()
                 .and_then(|retry| retry.feedback_file.clone());
             if let Some(path) = feedback_file {
-                let full = match &self.base {
-                    Some(base) => base.join(path),
-                    None => PathBuf::from(path),
-                };
-                match fs::read_to_string(&full) {
-                    Ok(content) => {
-                        if content.contains("{feedback}") {
-                            prompt.push_str(&content.replace("{feedback}", feedback_text));
+                match self.render_prompt_file(
+                    &path,
+                    &retry_env,
+                    &unit.name,
+                    &unit.name,
+                    false,
+                ) {
+                    Ok((template, content)) => {
+                        if template_uses_name(&template, "feedback") {
+                            prompt.push_str(&content);
                         } else {
                             prompt.push_str(&content);
                             prompt.push_str("\n\n");
                             prompt.push_str(feedback_text);
                         }
                     }
-                    Err(err) => {
+                    Err(failure) => {
                         prompt.push_str(&format!(
-                            "(failed to read retry instructions {}: {})\n",
-                            full.display(),
-                            err
+                            "(failed to render retry instructions: {})\n",
+                            failure.reason
                         ));
                         prompt.push_str(feedback_text);
                     }
@@ -1564,11 +1562,9 @@ impl Runtime {
                         self.render_template(template, env, unit_name, false)?
                     }
                     Prompt::File(path) => {
-                        let full = match &self.base {
-                            Some(base) => base.join(path),
-                            None => PathBuf::from(path),
-                        };
-                        fs::read_to_string(&full).unwrap_or_default()
+                        let (_, rendered) =
+                            self.render_prompt_file(path, env, unit_name, "do", false)?;
+                        rendered
                     }
                 };
                 let agent_name = with.clone().unwrap_or_else(|| "echo".to_string());
@@ -1788,17 +1784,9 @@ impl Runtime {
                 self.render_template(template, env, unit_name, false)?
             }
             Prompt::File(path) => {
-                let full = match &self.base {
-                    Some(base) => base.join(path),
-                    None => PathBuf::from(path),
-                };
-                fs::read_to_string(&full).map_err(|err| {
-                    Failure::failed(
-                        unit_name,
-                        "ask",
-                        format!("failed to read prompt `{}`: {err}", full.display()),
-                    )
-                })?
+                let (_, rendered) =
+                    self.render_prompt_file(path, env, unit_name, "ask", false)?;
+                rendered
             }
         };
         let Some(llm_name) = llm.clone() else {
@@ -1984,6 +1972,40 @@ impl Runtime {
                 Ok(if *negated { !empty } else { empty })
             }
         }
+    }
+
+    fn render_prompt_file(
+        &mut self,
+        path: &str,
+        env: &ValEnv,
+        unit_name: &str,
+        step: &str,
+        shell_mode: bool,
+    ) -> Result<(Template, String), Failure> {
+        let full = match &self.base {
+            Some(base) => base.join(path),
+            None => PathBuf::from(path),
+        };
+        let raw = fs::read_to_string(&full).map_err(|err| {
+            Failure::failed(
+                unit_name,
+                step,
+                format!("failed to read prompt `{}`: {err}", full.display()),
+            )
+        })?;
+        let template = crate::parser::parse_template_str(&raw, 1).map_err(|err| {
+            Failure::invalid(
+                unit_name,
+                step,
+                format!(
+                    "invalid interpolation in prompt `{}`: {}",
+                    full.display(),
+                    err.message
+                ),
+            )
+        })?;
+        let rendered = self.render_template(&template, env, unit_name, shell_mode)?;
+        Ok((template, rendered))
     }
 
     fn render_template(
@@ -2247,6 +2269,13 @@ impl Runtime {
             }
         }
     }
+}
+
+fn template_uses_name(template: &Template, name: &str) -> bool {
+    template.parts.iter().any(|part| match part {
+        TemplatePart::Text(_) => false,
+        TemplatePart::Expr(expr) => matches!(&expr.kind, ExprKind::Name(found) if found == name),
+    })
 }
 
 fn bind_params(unit: &UnitDecl, args: &[ArgVal], env: &mut ValEnv) {

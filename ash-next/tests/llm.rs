@@ -246,3 +246,59 @@ flow main() {
     server.join().unwrap();
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ask_file_prompt_interpolates_scope() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&mut stream);
+        respond(&mut stream, "done");
+        request
+    });
+
+    let dir = unique_dir("ask_file");
+    fs::create_dir_all(dir.join("prompts")).unwrap();
+    fs::write(
+        dir.join("prompts").join("update.md"),
+        "Write an update for {topic}.\nLiteral braces: {{json}.\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join(".env"),
+        format!("ASKFILE_BASE_URL=http://{addr}/v1\nASKFILE_API_KEY=k\n"),
+    )
+    .unwrap();
+    let ash_path = dir.join("main.ash");
+    fs::write(
+        &ash_path,
+        r#"
+input topic: text
+
+llm writer {
+  provider "askfile"
+  model "model"
+}
+
+flow main() {
+  update = ask @prompts/update.md with writer -> text
+  print "{update}"
+}
+"#,
+    )
+    .unwrap();
+
+    let mut inputs = serde_json::Map::new();
+    inputs.insert("topic".to_string(), serde_json::json!("Ash"));
+    let report = ash_next::run_file_with_inputs(&ash_path, &inputs).unwrap();
+    assert!(report.failure.is_none(), "{:?}", report.failure);
+    assert_eq!(report.stdout, vec!["done"]);
+
+    let request = server.join().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+    let content = body["messages"][0]["content"].as_str().unwrap();
+    assert!(content.contains("Write an update for Ash."), "{content}");
+    assert!(content.contains("Literal braces: {json}."), "{content}");
+    let _ = fs::remove_dir_all(&dir);
+}
