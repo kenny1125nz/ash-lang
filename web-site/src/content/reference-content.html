@@ -400,11 +400,13 @@ task plan-onboarding(repo: text, facts: file) -&gt; Plan {
 do &quot;Update package.json for {app}. Edit files only.&quot; with opencode
 verdict = do &quot;Does {repo} still use class components?&quot; with echo -&gt; bool
 sha = run &quot;git rev-parse HEAD&quot; -&gt; text
+summary = ask &quot;Summarize {repo}&quot; with fast model &quot;gpt-5-mini&quot; think &quot;low&quot; -&gt; text
 </code></pre>
 <ul>
-<li><code>do</code> is an inline task unit and <code>run</code> is an inline code unit.</li>
-<li>Both accept <code>-&gt; T</code>; without it the result is <code>nothing</code>.</li>
+<li><code>do</code> is an inline task unit, <code>run</code> is an inline code unit, and <code>ask</code> is a stateless one-shot LLM request.</li>
+<li><code>do</code> and <code>run</code> accept <code>-&gt; T</code>; without it the result is <code>nothing</code>. <code>ask</code> defaults to <code>text</code>.</li>
 <li><code>do</code> also accepts <code>with &lt;agent&gt;</code>, <code>model &quot;&lt;name&gt;&quot;</code> and <code>think &quot;&lt;effort&gt;&quot;</code>. It defaults to the <code>echo</code> agent when <code>with</code> is omitted.</li>
+<li><code>ask</code> requires <code>with &lt;llm&gt;</code> and accepts optional <code>model</code> and <code>think</code> overrides. Connection preferences come from <code>&lt;PREFIX&gt;_BASE_URL</code>, <code>&lt;PREFIX&gt;_API_KEY</code>, optional <code>&lt;PREFIX&gt;_MODEL</code>/<code>&lt;PREFIX&gt;_API</code> environment variables or <code>.env</code> files.</li>
 <li>Inline steps have no retry or fallback, but their call sites can use <code>on failure</code>.</li>
 </ul>
 <h2>Agents</h2>
@@ -468,6 +470,28 @@ sha = run &quot;git rev-parse HEAD&quot; -&gt; text
 <p>When <code>with</code> is omitted on a task or inline <code>do</code>, the built-in <code>echo</code> agent is used. It returns the rendered prompt unchanged (or parses JSON when a typed result is requested), which makes tests and dry runs deterministic.</p>
 <h3>Seeing the agent list</h3>
 <p>The <a href="supported-agents.md">Supported Agents</a> page lists common CLI agent declarations.</p>
+<h2>LLM blocks and <code>ask</code></h2>
+<p>For direct one-shot model calls that do not need a CLI coding agent, declare an <code>llm</code> block and use an <code>ask</code> expression:</p>
+<pre><code class="language-ash">llm fast {
+  provider &quot;openai&quot;
+  model &quot;gpt-5-mini&quot;    # optional default override
+  think &quot;low&quot;           # optional reasoning effort
+}
+
+flow main(repo: text) -&gt; bool {
+  answer = ask &quot;Does {repo} still use class components?&quot; with fast -&gt; bool
+  return answer
+}
+
+draft = ask @prompts/review.md with fast model &quot;gpt-5&quot; think &quot;low&quot; -&gt; Review
+</code></pre>
+<ul>
+<li><code>provider</code> is a lookup key for connection preferences, not a hardcoded adapter. Provider <code>openai</code> uses the <code>OPENAI_</code> prefix; <code>my-openai</code> becomes <code>MY_OPENAI_</code>.</li>
+<li>Put connection settings in the process environment or a <code>.env</code> file in the script directory (then the current directory): <code>&lt;PREFIX&gt;_BASE_URL</code> (or <code>&lt;PREFIX&gt;_URL</code>), <code>&lt;PREFIX&gt;_API_KEY</code>, optional <code>&lt;PREFIX&gt;_MODEL</code>, and optional <code>&lt;PREFIX&gt;_API</code> (<code>openai-compatible</code> by default; <code>openai</code> and <code>anthropic</code> are also supported).</li>
+<li>Model precedence is <code>ask model</code> &gt; <code>llm</code> block <code>model</code> &gt; <code>&lt;PREFIX&gt;_MODEL</code>. <code>think</code> precedence is <code>ask think</code> &gt; <code>llm</code> block <code>think</code>; it is never read from the environment.</li>
+<li><code>ask</code> is stateless and does not read or modify repository files. It defaults to <code>text</code> when <code>-&gt; T</code> is omitted. An unknown or missing <code>with &lt;llm&gt;</code> is a static error.</li>
+<li><code>llm</code> names are separate from <code>agent</code> and unit names; colliding declarations are rejected. <code>llm</code> names cannot be called as units.</li>
+</ul>
 <h2>Control Flow</h2>
 <p>Statements run in order. Every construct with a body takes either <code>: statement</code> (one statement) or <code>{ ... }</code> (a block).</p>
 <h3>Bindings and sequence</h3>
@@ -645,8 +669,9 @@ print &quot;plan: {plan.module} ({plan.tier})&quot;
 <h3>Inline steps</h3>
 <pre><code class="language-ash">style = do &quot;Does {repo} still use class components?&quot; with echo -&gt; bool
 sha = run &quot;git rev-parse HEAD&quot; -&gt; text
+answer = ask &quot;Summarize {repo}&quot; with fast model &quot;gpt-5-mini&quot; think &quot;low&quot; -&gt; text
 </code></pre>
-<p><code>do</code> is an inline task and <code>run</code> is an inline code step. Both accept <code>-&gt; T</code>; without it the result is <code>nothing</code>. <code>do</code> also accepts <code>with &lt;agent&gt;</code>, <code>model &quot;&lt;name&gt;&quot;</code> and <code>think &quot;&lt;effort&gt;&quot;</code>.</p>
+<p><code>do</code> is an inline task, <code>run</code> is an inline code step, and <code>ask</code> is a stateless direct LLM request. <code>do</code> and <code>run</code> accept <code>-&gt; T</code>; without it the result is <code>nothing</code>. <code>ask</code> defaults to <code>text</code> and requires <code>with &lt;llm&gt;</code>, where the declaration looks up connection settings from <code>&lt;PREFIX&gt;_*</code> environment variables or <code>.env</code>.</p>
 <h3>Conditions</h3>
 <p>Conditions appear in <code>if</code>, <code>when</code> and <code>eval</code>:</p>
 <ul>
@@ -703,33 +728,35 @@ flow main() {
 }
 </code></pre>
 <h2>File Prompts and Templates</h2>
-<p><code>@path</code> in a task&#39;s <code>instruct</code>, an inline <code>do</code>, or a <code>retry ... with @file</code> clause refers to a file relative to the declaring file:</p>
+<p><code>@path</code> in a task&#39;s <code>instruct</code>, an inline <code>do</code>, an inline <code>ask</code>, or a <code>retry ... with @file</code> clause refers to a file relative to the declaring file:</p>
 <pre><code class="language-ash">task plan-onboarding(repo: text, facts: file) -&gt; Plan {
   with opencode
   instruct @prompts/plan.md
 } retry 2 with @prompts/retry.md
 </code></pre>
 <pre><code class="language-ash">do @prompts/review.md
+answer = ask @prompts/review.md with fast -&gt; Review
 </code></pre>
 <h3>Task instruction files</h3>
-<p><code>instruct @file</code> reads the file as the task&#39;s instruction. Task instructions are templates over the unit&#39;s inputs, but interpolation is applied to <code>instruct &quot;&lt;text&gt;&quot;</code> templates; a file prompt is read as-is.</p>
+<p><code>instruct @file</code> reads the file as the task&#39;s instruction and renders it as a template over the unit&#39;s inputs, just like <code>instruct &quot;&lt;text&gt;&quot;</code>.</p>
 <h3>Retry feedback files</h3>
-<p><code>retry n with @file</code> adds extra retry instructions after a failed attempt. The file may contain <code>{feedback}</code>, which is replaced with the combined <code>eval</code> and failure feedback from the previous attempt:</p>
+<p><code>retry n with @file</code> adds extra retry instructions after a failed attempt. The file is a template over the unit&#39;s inputs and <code>{feedback}</code>, which is the combined <code>eval</code> and failure feedback from the previous attempt:</p>
 <pre><code class="language-ash"># prompts/retry.md
 The previous attempt was rejected. Fix these issues:
 {feedback}
 </code></pre>
-<p>If the file has no <code>{feedback}</code> placeholder, its contents are appended before the feedback text. <code>with @file</code> is only valid on task retries, not code retries.</p>
+<p>If the file has no <code>{feedback}</code> placeholder, its rendered contents are appended before the feedback text. <code>with @file</code> is only valid on task retries, not code retries.</p>
 <h3>Sample types</h3>
 <p><code>@path</code> is also used for <code>type Name = like @samples/sample.json</code>:</p>
 <pre><code class="language-ash">type Finding = like @samples/finding.json
 </code></pre>
 <h3>Templates</h3>
-<p>Text templates interpolate values with <code>{expression}</code> and escape a literal brace with <code>{{</code>:</p>
+<p>Text templates interpolate values with <code>{expression}</code> and escape a literal opening brace with <code>{{</code>:</p>
 <pre><code class="language-ash">task explain(module: text) -&gt; text {
   instruct &quot;Explain module {module} and return a concise summary.&quot;
 }
 </code></pre>
+<p>File prompts (<code>instruct @file</code>, <code>do @file</code>, <code>ask @file</code>, and <code>retry ... with @file</code>) use the same template rules. Inline steps render file prompts against the current flow scope; task instructions render against the unit&#39;s inputs. A missing file or invalid interpolation fails at run time.</p>
 <p>In <code>run</code> commands, each interpolation is shell-quoted as one argument, so paths, records and lists are safe to pass through.</p>
 <h2>Static Checks</h2>
 <p>Run <code>ash check &lt;file&gt;</code> to validate a script before execution. Add <code>--json</code> for machine-readable diagnostics:</p>

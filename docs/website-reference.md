@@ -377,11 +377,13 @@ do @prompts/review.md
 do "Update package.json for {app}. Edit files only." with opencode
 verdict = do "Does {repo} still use class components?" with echo -> bool
 sha = run "git rev-parse HEAD" -> text
+summary = ask "Summarize {repo}" with fast model "gpt-5-mini" think "low" -> text
 ```
 
-- `do` is an inline task unit and `run` is an inline code unit.
-- Both accept `-> T`; without it the result is `nothing`.
+- `do` is an inline task unit, `run` is an inline code unit, and `ask` is a stateless one-shot LLM request.
+- `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text`.
 - `do` also accepts `with <agent>`, `model "<name>"` and `think "<effort>"`. It defaults to the `echo` agent when `with` is omitted.
+- `ask` requires `with <llm>` and accepts optional `model` and `think` overrides. Connection preferences come from `<PREFIX>_BASE_URL`, `<PREFIX>_API_KEY`, optional `<PREFIX>_MODEL`/`<PREFIX>_API` environment variables or `.env` files.
 - Inline steps have no retry or fallback, but their call sites can use `on failure`.
 
 ## Agents
@@ -437,6 +439,31 @@ When `with` is omitted on a task or inline `do`, the built-in `echo` agent is us
 ### Seeing the agent list
 
 The [Supported Agents](supported-agents.md) page lists common CLI agent declarations.
+
+## LLM blocks and `ask`
+
+For direct one-shot model calls that do not need a CLI coding agent, declare an `llm` block and use an `ask` expression:
+
+```ash
+llm fast {
+  provider "openai"
+  model "gpt-5-mini"    # optional default override
+  think "low"           # optional reasoning effort
+}
+
+flow main(repo: text) -> bool {
+  answer = ask "Does {repo} still use class components?" with fast -> bool
+  return answer
+}
+
+draft = ask @prompts/review.md with fast model "gpt-5" think "low" -> Review
+```
+
+- `provider` is a lookup key for connection preferences, not a hardcoded adapter. Provider `openai` uses the `OPENAI_` prefix; `my-openai` becomes `MY_OPENAI_`.
+- Put connection settings in the process environment or a `.env` file in the script directory (then the current directory): `<PREFIX>_BASE_URL` (or `<PREFIX>_URL`), `<PREFIX>_API_KEY`, optional `<PREFIX>_MODEL`, and optional `<PREFIX>_API` (`openai-compatible` by default; `openai` and `anthropic` are also supported).
+- Model precedence is `ask model` > `llm` block `model` > `<PREFIX>_MODEL`. `think` precedence is `ask think` > `llm` block `think`; it is never read from the environment.
+- `ask` is stateless and does not read or modify repository files. It defaults to `text` when `-> T` is omitted. An unknown or missing `with <llm>` is a static error.
+- `llm` names are separate from `agent` and unit names; colliding declarations are rejected. `llm` names cannot be called as units.
 
 ## Control Flow
 
@@ -648,9 +675,10 @@ print "plan: {plan.module} ({plan.tier})"
 ```ash
 style = do "Does {repo} still use class components?" with echo -> bool
 sha = run "git rev-parse HEAD" -> text
+answer = ask "Summarize {repo}" with fast model "gpt-5-mini" think "low" -> text
 ```
 
-`do` is an inline task and `run` is an inline code step. Both accept `-> T`; without it the result is `nothing`. `do` also accepts `with <agent>`, `model "<name>"` and `think "<effort>"`.
+`do` is an inline task, `run` is an inline code step, and `ask` is a stateless direct LLM request. `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text` and requires `with <llm>`, where the declaration looks up connection settings from `<PREFIX>_*` environment variables or `.env`.
 
 ### Conditions
 
@@ -735,7 +763,7 @@ flow main() {
 
 ## File Prompts and Templates
 
-`@path` in a task's `instruct`, an inline `do`, or a `retry ... with @file` clause refers to a file relative to the declaring file:
+`@path` in a task's `instruct`, an inline `do`, an inline `ask`, or a `retry ... with @file` clause refers to a file relative to the declaring file:
 
 ```ash
 task plan-onboarding(repo: text, facts: file) -> Plan {
@@ -746,15 +774,16 @@ task plan-onboarding(repo: text, facts: file) -> Plan {
 
 ```ash
 do @prompts/review.md
+answer = ask @prompts/review.md with fast -> Review
 ```
 
 ### Task instruction files
 
-`instruct @file` reads the file as the task's instruction. Task instructions are templates over the unit's inputs, but interpolation is applied to `instruct "<text>"` templates; a file prompt is read as-is.
+`instruct @file` reads the file as the task's instruction and renders it as a template over the unit's inputs, just like `instruct "<text>"`.
 
 ### Retry feedback files
 
-`retry n with @file` adds extra retry instructions after a failed attempt. The file may contain `{feedback}`, which is replaced with the combined `eval` and failure feedback from the previous attempt:
+`retry n with @file` adds extra retry instructions after a failed attempt. The file is a template over the unit's inputs and `{feedback}`, which is the combined `eval` and failure feedback from the previous attempt:
 
 ```ash
 # prompts/retry.md
@@ -762,7 +791,7 @@ The previous attempt was rejected. Fix these issues:
 {feedback}
 ```
 
-If the file has no `{feedback}` placeholder, its contents are appended before the feedback text. `with @file` is only valid on task retries, not code retries.
+If the file has no `{feedback}` placeholder, its rendered contents are appended before the feedback text. `with @file` is only valid on task retries, not code retries.
 
 ### Sample types
 
@@ -774,13 +803,15 @@ type Finding = like @samples/finding.json
 
 ### Templates
 
-Text templates interpolate values with `{expression}` and escape a literal brace with `{{`:
+Text templates interpolate values with `{expression}` and escape a literal opening brace with `{{`:
 
 ```ash
 task explain(module: text) -> text {
   instruct "Explain module {module} and return a concise summary."
 }
 ```
+
+File prompts (`instruct @file`, `do @file`, `ask @file`, and `retry ... with @file`) use the same template rules. Inline steps render file prompts against the current flow scope; task instructions render against the unit's inputs. A missing file or invalid interpolation fails at run time.
 
 In `run` commands, each interpolation is shell-quoted as one argument, so paths, records and lists are safe to pass through.
 

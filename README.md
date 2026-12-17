@@ -180,7 +180,6 @@ for each repo in repos {        # top-level statements form the main flow
 | `type Name = ...` | Type alias, closed set, union, or `like @sample.json` |
 | `interface Name { ... }` | Record type with fields and optional validation regexes |
 | `agent name { ... }` | CLI agent definition used by tasks |
-| `llm name { ... }` | Direct one-shot LLM configuration used by `ask` |
 | `code name(...) -> T { ... }` | Deterministic unit driven by `run` |
 | `task name(...) -> T { ... }` | Agentic unit driven by `instruct` |
 | `flow name(...) -> T { ... }` | Composition of units and control flow |
@@ -378,40 +377,14 @@ do @prompts/review.md
 do "Update package.json for {app}. Edit files only." with opencode
 verdict = do "Does {repo} still use class components?" with echo -> bool
 sha = run "git rev-parse HEAD" -> text
+summary = ask "Summarize {repo}" with fast model "gpt-5-mini" think "low" -> text
 ```
 
 - `do` is an inline task unit, `run` is an inline code unit, and `ask` is a stateless one-shot LLM request.
-- `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text` when `-> T` is omitted.
+- `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text`.
 - `do` also accepts `with <agent>`, `model "<name>"` and `think "<effort>"`. It defaults to the `echo` agent when `with` is omitted.
+- `ask` requires `with <llm>` and accepts optional `model` and `think` overrides. Connection preferences come from `<PREFIX>_BASE_URL`, `<PREFIX>_API_KEY`, optional `<PREFIX>_MODEL`/`<PREFIX>_API` environment variables or `.env` files.
 - Inline steps have no retry or fallback, but their call sites can use `on failure`.
-
-### Direct LLM requests
-
-Use an `llm` block and `ask` when a flow needs a plain model completion without a coding-agent CLI:
-
-```ash
-llm fast {
-  provider "openai"
-  model "gpt-5-mini"    # optional default override
-  think "low"           # optional; free-form reasoning effort
-}
-
-flow main(repo: text) -> bool {
-  answer = ask "Does {repo} still use class components?" with fast -> bool
-  print "{answer}"
-  return answer
-}
-```
-
-```ash
-draft = ask @prompts/review.md with fast model "gpt-5" think "low" -> Review
-```
-
-- `provider` is a lookup key for connection preferences, not a hardcoded adapter. For provider `openai`, Ash normalizes it to the `OPENAI_` prefix; `my-openai` becomes `MY_OPENAI_`.
-- Connection settings live in the process environment or a `.env` file in the script's directory (then the current directory): `<PREFIX>_BASE_URL` (or `<PREFIX>_URL`), `<PREFIX>_API_KEY`, optional `<PREFIX>_MODEL`, and optional `<PREFIX>_API` (`openai-compatible` by default; `openai` and `anthropic` are also supported).
-- Precedence for model: `ask model` > `llm` block `model` > `<PREFIX>_MODEL`. Precedence for `think`: `ask think` > `llm` block `think`; `think` is code-only and never read from the environment.
-- `ask` is stateless: it sends the rendered prompt directly to the configured chat API and parses the response as the requested Ash type. It does not read or modify repository files and has no retries.
-- `llm` declarations live in their own namespace, separate from `agent` and unit names. Unknown or missing `with` references are static errors.
 
 ## Agents
 
@@ -466,6 +439,31 @@ When `with` is omitted on a task or inline `do`, the built-in `echo` agent is us
 ### Seeing the agent list
 
 The [Supported Agents](supported-agents.md) page lists common CLI agent declarations.
+
+## LLM blocks and `ask`
+
+For direct one-shot model calls that do not need a CLI coding agent, declare an `llm` block and use an `ask` expression:
+
+```ash
+llm fast {
+  provider "openai"
+  model "gpt-5-mini"    # optional default override
+  think "low"           # optional reasoning effort
+}
+
+flow main(repo: text) -> bool {
+  answer = ask "Does {repo} still use class components?" with fast -> bool
+  return answer
+}
+
+draft = ask @prompts/review.md with fast model "gpt-5" think "low" -> Review
+```
+
+- `provider` is a lookup key for connection preferences, not a hardcoded adapter. Provider `openai` uses the `OPENAI_` prefix; `my-openai` becomes `MY_OPENAI_`.
+- Put connection settings in the process environment or a `.env` file in the script directory (then the current directory): `<PREFIX>_BASE_URL` (or `<PREFIX>_URL`), `<PREFIX>_API_KEY`, optional `<PREFIX>_MODEL`, and optional `<PREFIX>_API` (`openai-compatible` by default; `openai` and `anthropic` are also supported).
+- Model precedence is `ask model` > `llm` block `model` > `<PREFIX>_MODEL`. `think` precedence is `ask think` > `llm` block `think`; it is never read from the environment.
+- `ask` is stateless and does not read or modify repository files. It defaults to `text` when `-> T` is omitted. An unknown or missing `with <llm>` is a static error.
+- `llm` names are separate from `agent` and unit names; colliding declarations are rejected. `llm` names cannot be called as units.
 
 ## Control Flow
 
@@ -677,10 +675,10 @@ print "plan: {plan.module} ({plan.tier})"
 ```ash
 style = do "Does {repo} still use class components?" with echo -> bool
 sha = run "git rev-parse HEAD" -> text
-answer = ask "Summarize {repo}" with fast -> text
+answer = ask "Summarize {repo}" with fast model "gpt-5-mini" think "low" -> text
 ```
 
-`do` is an inline task, `run` is an inline code step, and `ask` is a direct stateless LLM request. `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text` and accepts `with <llm>`, optional `model "<name>"` and optional `think "<effort>"`.
+`do` is an inline task, `run` is an inline code step, and `ask` is a stateless direct LLM request. `do` and `run` accept `-> T`; without it the result is `nothing`. `ask` defaults to `text` and requires `with <llm>`, where the declaration looks up connection settings from `<PREFIX>_*` environment variables or `.env`.
 
 ### Conditions
 
